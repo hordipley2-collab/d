@@ -187,7 +187,7 @@ void game_sv_Roleplay::SavePlayerProfile(xrClientData* cl, bool flushNow)
     }
     if (CActor* actor = smart_cast<CActor*>(Level().Objects.net_Find(cl->ps->GameID)))
         p->health = actor->GetfHealth();
-    p->level_name = Level().name().c_str();
+    p->level_name = Level().name().c_str() ? Level().name().c_str() : "";
 
     m_storage.UpsertProfile(*p);
     if (flushNow)

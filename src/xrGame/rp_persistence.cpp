@@ -8,6 +8,16 @@
 
 namespace
 {
+xr_string SafeReadStr(CInifile& ini, pcstr sect, pcstr key, pcstr fallback)
+{
+    if (!ini.line_exist(sect, key))
+        return fallback ? fallback : "";
+    pcstr val = ini.r_string(sect, key);
+    if (!val)
+        return fallback ? fallback : "";
+    return val;
+}
+
 xr_string TrimCopy(const char* s)
 {
     if (!s)
@@ -168,8 +178,12 @@ bool CRpIniStorage::Load(pcstr path)
             continue;
         RpPlayerProfile p;
         p.uid = sect->Name.c_str();
-        p.callsign = READ_IF_EXISTS(&ini, r_string, sect->Name.c_str(), "callsign", p.uid.c_str());
-        p.faction = READ_IF_EXISTS(&ini, r_string, sect->Name.c_str(), "faction", "loner");
+        p.callsign = SafeReadStr(ini, sect->Name.c_str(), "callsign", p.uid.c_str());
+        if (p.callsign.empty())
+            p.callsign = p.uid;
+        p.faction = SafeReadStr(ini, sect->Name.c_str(), "faction", "loner");
+        if (p.faction.empty())
+            p.faction = "loner";
         p.money = READ_IF_EXISTS(&ini, r_s32, sect->Name.c_str(), "money", 500);
         p.is_admin = !!READ_IF_EXISTS(&ini, r_bool, sect->Name.c_str(), "is_admin", false);
         p.starter_given = !!READ_IF_EXISTS(&ini, r_bool, sect->Name.c_str(), "starter_given", false);
@@ -178,7 +192,7 @@ bool CRpIniStorage::Load(pcstr path)
         p.pos.x = READ_IF_EXISTS(&ini, r_float, sect->Name.c_str(), "pos_x", 0.f);
         p.pos.y = READ_IF_EXISTS(&ini, r_float, sect->Name.c_str(), "pos_y", 0.f);
         p.pos.z = READ_IF_EXISTS(&ini, r_float, sect->Name.c_str(), "pos_z", 0.f);
-        p.level_name = READ_IF_EXISTS(&ini, r_string, sect->Name.c_str(), "level_name", "");
+        p.level_name = SafeReadStr(ini, sect->Name.c_str(), "level_name", "");
         m_profiles[p.uid] = p;
     }
     return true;
@@ -244,8 +258,8 @@ RpServerConfig RpLoadServerConfig()
     CInifile ini(path, TRUE, TRUE, FALSE);
     if (ini.section_exist("rp_server"))
     {
-        cfg.server_name = READ_IF_EXISTS(&ini, r_string, "rp_server", "server_name", cfg.server_name.c_str());
-        cfg.default_faction = READ_IF_EXISTS(&ini, r_string, "rp_server", "default_faction", cfg.default_faction.c_str());
+        cfg.server_name = SafeReadStr(ini, "rp_server", "server_name", cfg.server_name.c_str());
+        cfg.default_faction = SafeReadStr(ini, "rp_server", "default_faction", cfg.default_faction.c_str());
         cfg.start_money = READ_IF_EXISTS(&ini, r_s32, "rp_server", "start_money", cfg.start_money);
         cfg.autosave_interval_s = static_cast<u32>(
             std::max(10, READ_IF_EXISTS(&ini, r_s32, "rp_server", "autosave_interval_s", static_cast<s32>(cfg.autosave_interval_s))));
@@ -291,10 +305,10 @@ xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig()
 
         RpFactionConfig fc;
         fc.id = id;
-        fc.display_name = READ_IF_EXISTS(&ini, r_string, sect, "display_name", id.c_str());
-        fc.short_tag = READ_IF_EXISTS(&ini, r_string, sect, "short_tag", "[?]");
-        fc.start_outfit = READ_IF_EXISTS(&ini, r_string, sect, "start_outfit", "");
-        fc.start_weapon = READ_IF_EXISTS(&ini, r_string, sect, "start_weapon", "");
+        fc.display_name = SafeReadStr(ini, sect, "display_name", id.c_str());
+        fc.short_tag = SafeReadStr(ini, sect, "short_tag", "[?]");
+        fc.start_outfit = SafeReadStr(ini, sect, "start_outfit", "");
+        fc.start_weapon = SafeReadStr(ini, sect, "start_weapon", "");
 
         if (ini.line_exist(sect, "start_ammo"))
         {
