@@ -50,6 +50,8 @@ public:
     void Create(shared_str& options) override;
     void Update() override;
     void OnRoundStart() override;
+    bool custom_sls_default() override { return true; }
+    void sls_default() override;
     void assign_RP(CSE_Abstract* E, game_PlayerState* ps_who) override;
 
     void OnPlayerConnect(ClientID id_who) override;

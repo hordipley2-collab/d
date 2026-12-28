@@ -4,6 +4,7 @@
 #include "Actor.h"
 #include "Level.h"
 #include "xrServer.h"
+#include "xrServerEntities/xrMessages.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "xrNetServer/NET_Messages.h"
@@ -95,6 +96,48 @@ void game_sv_Roleplay::Create(shared_str& options)
         m_rp_cfg.safe_zone_pos.x, m_rp_cfg.safe_zone_pos.y, m_rp_cfg.safe_zone_pos.z,
         m_rp_cfg.safe_zone_radius_m,
         dbPath);
+    FlushLog();
+}
+
+void game_sv_Roleplay::sls_default()
+{
+    // Open-world SP level.spawn packs (especially CoC 1.4.22) include singleplayer-only
+    // entities whose se_*.script constructors crash outside ALife. Skip by default unless
+    // diagnostic flag -rp_sls is passed.
+    if (!strstr(Core.Params, "-rp_sls"))
+    {
+        Msg("* [RP] Skipping SP level.spawn (pass -rp_sls to test entity-by-entity)");
+        FlushLog();
+        return;
+    }
+
+    string_path fn_spawn;
+    if (!FS.exist(fn_spawn, "$level$", "level.spawn"))
+        return;
+
+    IReader* SP = FS.r_open(fn_spawn);
+    NET_Packet P;
+    u32 S_id = 0;
+    u32 count = 0;
+    for (IReader* S = SP->open_chunk_iterator(S_id); S; S = SP->open_chunk_iterator(S_id, S))
+    {
+        P.B.count = S->length();
+        S->r(P.B.data, P.B.count);
+        u16 ID = 0;
+        P.r_begin(ID);
+        if (ID != M_SPAWN)
+            continue;
+        string64 s_name;
+        const u32 rpos = P.r_tell();
+        P.r_stringZ(s_name);
+        P.r_seek(rpos);
+        Msg("* [RP-SLS] #%u entity='%s'", count++, s_name);
+        FlushLog();
+        ClientID clientID;
+        clientID.set(0);
+        m_server->Process_spawn(P, clientID);
+    }
+    FS.r_close(SP);
 }
 
 void game_sv_Roleplay::OnRoundStart()
@@ -196,6 +239,8 @@ void game_sv_Roleplay::OnPlayerConnectFinished(ClientID id_who)
     u_EventSend(P);
     cl->net_Ready = TRUE;
     SavePlayerProfile(cl, true);
+    Msg("* [RP] Player connected & spawned: %s", cl->ps->getName() ? cl->ps->getName() : "?");
+    FlushLog();
 }
 
 bool game_sv_Roleplay::IsInsideSafeZone(const Fvector& pos) const
