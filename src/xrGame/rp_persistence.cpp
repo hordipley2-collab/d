@@ -3,11 +3,26 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 namespace
 {
+bool TryParseVec3(pcstr raw, Fvector& out)
+{
+    if (!raw || !*raw)
+        return false;
+    float x = 0.f, y = 0.f, z = 0.f;
+    if (std::sscanf(raw, "%f , %f , %f", &x, &y, &z) == 3 ||
+        std::sscanf(raw, "%f %f %f", &x, &y, &z) == 3)
+    {
+        out.set(x, y, z);
+        return true;
+    }
+    return false;
+}
+
 xr_string SafeReadStr(CInifile& ini, pcstr sect, pcstr key, pcstr fallback)
 {
     if (!ini.line_exist(sect, key))
@@ -146,6 +161,8 @@ RpParsedCommand RpParseChatCommand(pcstr rawText)
     else if (verb == "do") parsed.kind = RpCommandKind::Do;
     else if (verb == "ooc") parsed.kind = RpCommandKind::OOC;
     else if (verb == "r" || verb == "radio") parsed.kind = RpCommandKind::Radio;
+    else if (verb == "fr") parsed.kind = RpCommandKind::FactionRadio;
+    else if (verb == "pos") parsed.kind = RpCommandKind::Pos;
     else if (verb == "help") parsed.kind = RpCommandKind::Help;
     else if (verb == "stats" || verb == "profile") parsed.kind = RpCommandKind::Stats;
     else if (verb == "pay") parsed.kind = RpCommandKind::Pay;
@@ -270,6 +287,12 @@ RpServerConfig RpLoadServerConfig()
         cfg.death_drop_money_pct = READ_IF_EXISTS(&ini, r_float, "rp_server", "death_drop_money_pct", cfg.death_drop_money_pct);
         cfg.respawn_delay_s = static_cast<u32>(
             std::max(1, READ_IF_EXISTS(&ini, r_s32, "rp_server", "respawn_delay_s", static_cast<s32>(cfg.respawn_delay_s))));
+        cfg.safe_zone_enabled = !!READ_IF_EXISTS(&ini, r_bool, "rp_server", "safe_zone_enabled", cfg.safe_zone_enabled);
+        cfg.safe_zone_radius_m = READ_IF_EXISTS(&ini, r_float, "rp_server", "safe_zone_radius_m", cfg.safe_zone_radius_m);
+        if (ini.line_exist("rp_server", "spawn_pos"))
+            cfg.has_spawn_pos = TryParseVec3(ini.r_string("rp_server", "spawn_pos"), cfg.spawn_pos);
+        if (ini.line_exist("rp_server", "safe_zone_pos"))
+            cfg.has_safe_zone_pos = TryParseVec3(ini.r_string("rp_server", "safe_zone_pos"), cfg.safe_zone_pos);
     }
     if (ini.section_exist("rp_admin") && ini.line_exist("rp_admin", "admin_uids"))
     {
@@ -318,6 +341,8 @@ xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig()
             if (ammoTokens.size() >= 2)
                 fc.start_ammo_count = static_cast<u32>(std::max(0, std::atoi(ammoTokens[1].c_str())));
         }
+        if (ini.line_exist(sect, "spawn_pos"))
+            fc.has_spawn_pos = TryParseVec3(ini.r_string(sect, "spawn_pos"), fc.spawn_pos);
 
         if (ini.line_exist(sect, "start_items"))
         {
@@ -372,4 +397,44 @@ xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig()
         items[item.section] = item;
     }
     return items;
+}
+
+bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius)
+{
+    if (!levelName || !*levelName)
+        return false;
+    const xr_string lvl = ToLowerAscii(levelName);
+    if (lvl == "zaton")
+    {
+        // Skadovsk hub on Zaton (CoP / CoC)
+        outSpawnPos.set(124.0f, -6.5f, 182.0f);
+        outSafePos.set(124.0f, -7.0f, 182.0f);
+        outSafeRadius = 45.0f;
+        return true;
+    }
+    if (lvl == "jupiter")
+    {
+        // Yanov station hub on Jupiter (CoP / CoC)
+        outSpawnPos.set(-51.0f, 3.5f, 198.0f);
+        outSafePos.set(-51.0f, 3.5f, 198.0f);
+        outSafeRadius = 40.0f;
+        return true;
+    }
+    if (lvl == "l01_escape")
+    {
+        // Rookie Village on Cordon (SoC / CoC)
+        outSpawnPos.set(-246.0f, -24.7f, -134.0f);
+        outSafePos.set(-246.0f, -24.7f, -134.0f);
+        outSafeRadius = 50.0f;
+        return true;
+    }
+    if (lvl == "l05_bar")
+    {
+        // 100 Rads Bar hub (SoC / CoC)
+        outSpawnPos.set(122.0f, 0.5f, 52.0f);
+        outSafePos.set(122.0f, 0.5f, 52.0f);
+        outSafeRadius = 45.0f;
+        return true;
+    }
+    return false;
 }

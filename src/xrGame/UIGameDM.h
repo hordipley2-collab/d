@@ -74,4 +74,5 @@ public:
 
     void ShowFragList(bool bShow);
     void ShowPlayersList(bool bShow);
+    void HideDeathmatchHUD();
 };

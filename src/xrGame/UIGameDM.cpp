@@ -176,3 +176,20 @@ void CUIGameDM::UpdateTeamPanels()
     m_pTeamPanels->NeedUpdatePanels();
     m_pTeamPanels->NeedUpdatePlayers();
 }
+
+void CUIGameDM::HideDeathmatchHUD()
+{
+    ShowFragList(false);
+    if (m_time_caption) m_time_caption->Show(false);
+    if (m_spectrmode_caption) m_spectrmode_caption->Show(false);
+    if (m_spectator_caption) m_spectator_caption->Show(false);
+    if (m_pressjump_caption) m_pressjump_caption->Show(false);
+    if (m_pressbuy_caption) m_pressbuy_caption->Show(false);
+    if (m_round_result_caption) m_round_result_caption->Show(false);
+    if (m_force_respawn_time_caption) m_force_respawn_time_caption->Show(false);
+    if (m_demo_play_caption) m_demo_play_caption->Show(false);
+    if (m_warm_up_caption) m_warm_up_caption->Show(false);
+    if (m_pRankIndicator) m_pRankIndicator->Show(false);
+    if (m_pFragLimitIndicator) m_pFragLimitIndicator->Show(false);
+    if (m_voteStatusWnd) xr_delete(m_voteStatusWnd);
+}

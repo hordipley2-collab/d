@@ -34,6 +34,8 @@ struct RpFactionConfig
     xr_string start_weapon;
     xr_string start_ammo_section;
     u32 start_ammo_count = 0;
+    bool has_spawn_pos = false;
+    Fvector spawn_pos{};
     xr_vector<RpItemEntry> start_items;
 };
 
@@ -57,6 +59,12 @@ struct RpServerConfig
     bool radio_enabled = true;
     float death_drop_money_pct = 0.25f;
     u32 respawn_delay_s = 5;
+    bool has_spawn_pos = false;
+    Fvector spawn_pos{};
+    bool safe_zone_enabled = true;
+    bool has_safe_zone_pos = false;
+    Fvector safe_zone_pos{};
+    float safe_zone_radius_m = 45.0f;
     xr_vector<xr_string> admin_uids;
 
     bool IsAdminUid(pcstr uid) const;
@@ -69,6 +77,8 @@ enum class RpCommandKind : u8
     Do,
     OOC,
     Radio,
+    FactionRadio,
+    Pos,
     Help,
     Stats,
     Pay,
@@ -120,3 +130,4 @@ RpParsedCommand RpParseChatCommand(pcstr rawText);
 RpServerConfig RpLoadServerConfig();
 xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig();
 xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig();
+bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius);

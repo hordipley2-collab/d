@@ -30,6 +30,7 @@ protected:
 
     void SavePlayerProfile(xrClientData* cl, bool flushNow);
     void SaveAllProfiles(bool flushNow);
+    bool IsInsideSafeZone(const Fvector& pos) const;
     void SpawnSimpleItemForActor(u16 actorId, pcstr section);
     void SendRpChat(ClientID targetId, pcstr sender, pcstr text, s16 colorIdx = 0);
     void BroadcastRpRadius(const xrClientData* sender, pcstr senderName, pcstr text, float radiusM, s16 colorIdx);
@@ -45,12 +46,21 @@ public:
     LPCSTR type_name() const override { return "roleplay"; }
     void Create(shared_str& options) override;
     void Update() override;
+    void OnRoundStart() override;
+    void assign_RP(CSE_Abstract* E, game_PlayerState* ps_who) override;
 
     void OnPlayerConnect(ClientID id_who) override;
+    void OnPlayerConnectFinished(ClientID id_who) override;
     void OnPlayerDisconnect(ClientID id_who, pstr Name, u16 GameID) override;
+    void OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packet& P) override;
     void Money_SetStart(ClientID id_who) override;
     void SpawnWeaponsForActor(CSE_Abstract* pE, game_PlayerState* ps) override;
     BOOL CanHaveFriendlyFire() override { return TRUE; }
+    BOOL IsAnomaliesEnabled() override { return FALSE; }
+    BOOL IsDamageBlockIndEnabled() override { return FALSE; }
+    u32 GetWarmUpTime() override { return 0; }
+    u32 GetDMBLimit() override { return 0; }
+    u32 GetForceRespawn() override { return m_rp_cfg.respawn_delay_s; }
 
     void HandleChatMessage(NET_Packet* P, xrClientData* sender);
 };

@@ -32,12 +32,164 @@ void game_sv_Roleplay::Create(shared_str& options)
     m_storage.Load(dbPath);
     m_last_autosave_ms = Device.dwTimeGlobal;
 
-    inherited::Create(options);
-    Msg("* [RP] Roleplay mode initialized: %s (factions=%u, trader_items=%u, db=%s)",
+    // Bypass game_sv_Deathmatch::Create so open-world maps (zaton/jupiter/l01_escape/l05_bar)
+    // load cleanly without DM rpoints, DM anomaly sets, or DM item respawners.
+    game_sv_mp::Create(options);
+    m_delayedRoundEnd = FALSE;
+    m_delayedTeamEliminated = FALSE;
+    m_bSpectatorMode = false;
+    m_dwWarmUp_CurTime = 0;
+    m_bInWarmUp = false;
+    m_CorpseList.clear();
+    ::Random.seed(CPU::GetTicks());
+
+    LoadTeams();
+    if (!m_rp_cfg.has_spawn_pos || !m_rp_cfg.has_safe_zone_pos)
+    {
+        Fvector defSpawn{}, defSafe{};
+        float defRadius = m_rp_cfg.safe_zone_radius_m;
+        if (RpGetDefaultSpawnForLevel(Level().name().c_str(), defSpawn, defSafe, defRadius))
+        {
+            if (!m_rp_cfg.has_spawn_pos)
+            {
+                m_rp_cfg.has_spawn_pos = true;
+                m_rp_cfg.spawn_pos = defSpawn;
+            }
+            if (!m_rp_cfg.has_safe_zone_pos)
+            {
+                m_rp_cfg.has_safe_zone_pos = true;
+                m_rp_cfg.safe_zone_pos = defSafe;
+                m_rp_cfg.safe_zone_radius_m = defRadius;
+            }
+        }
+    }
+    switch_Phase(GAME_PHASE_INPROGRESS);
+
+    Msg("* [RP] Roleplay world initialized: %s | level=%s (factions=%u, trader_items=%u, spawn=%.1f,%.1f,%.1f, db=%s)",
         m_rp_cfg.server_name.c_str(),
+        Level().name().c_str() ? Level().name().c_str() : "?",
         static_cast<u32>(m_factions.size()),
         static_cast<u32>(m_trader_items.size()),
+        m_rp_cfg.spawn_pos.x, m_rp_cfg.spawn_pos.y, m_rp_cfg.spawn_pos.z,
         dbPath);
+}
+
+void game_sv_Roleplay::OnRoundStart()
+{
+    // Call game_sv_mp directly so players are NOT forced into DM spectator mode.
+    game_sv_mp::OnRoundStart();
+}
+
+void game_sv_Roleplay::assign_RP(CSE_Abstract* E, game_PlayerState* ps_who)
+{
+    if (!E)
+        return;
+
+    if (ps_who)
+    {
+        if (xrClientData* cl = static_cast<xrClientData*>(get_client(ps_who->GameID)))
+        {
+            if (const RpPlayerProfile* p = GetActiveProfile(cl->ID))
+            {
+                pcstr curLvl = Level().name().c_str() ? Level().name().c_str() : "";
+                if (p->has_pos && curLvl[0] && p->level_name == curLvl)
+                {
+                    E->o_Position.set(p->pos);
+                    E->o_Angle.set(0.f, 0.f, 0.f);
+                    return;
+                }
+                if (const RpFactionConfig* fc = FindFaction(p->faction.c_str()))
+                {
+                    if (fc->has_spawn_pos)
+                    {
+                        E->o_Position.set(fc->spawn_pos);
+                        E->o_Angle.set(0.f, 0.f, 0.f);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    if (m_rp_cfg.has_spawn_pos)
+    {
+        // Small jitter so multiple players do not spawn inside each other.
+        const float ox = ::Random.randF(-2.0f, 2.0f);
+        const float oz = ::Random.randF(-2.0f, 2.0f);
+        E->o_Position.set(m_rp_cfg.spawn_pos.x + ox, m_rp_cfg.spawn_pos.y, m_rp_cfg.spawn_pos.z + oz);
+        E->o_Angle.set(0.f, 0.f, 0.f);
+        return;
+    }
+
+    if (!rpoints[0].empty())
+    {
+        inherited::assign_RP(E, ps_who);
+        return;
+    }
+
+    E->o_Position.set(0.f, 2.f, 0.f);
+    E->o_Angle.set(0.f, 0.f, 0.f);
+}
+
+void game_sv_Roleplay::OnPlayerConnectFinished(ClientID id_who)
+{
+    xrClientData* cl = m_server->ID_to_client(id_who);
+    if (!cl || !cl->ps)
+        return;
+
+    cl->ps->team = 0;
+    cl->ps->skin = 0;
+    cl->ps->resetFlag(GAME_PLAYER_FLAG_SPECTATOR);
+    cl->ps->setFlag(GAME_PLAYER_FLAG_READY);
+
+    // Spawn straight into the open world as a live stalker (no DM skin/spectator gate).
+    SpawnPlayer(id_who, "mp_actor");
+    if (cl->owner)
+    {
+        if (RpPlayerProfile* p = GetActiveProfile(id_who); !p || !p->starter_given)
+            SpawnWeaponsForActor(cl->owner, cl->ps);
+    }
+
+    NET_Packet P;
+    GenerateGameMessage(P);
+    P.w_u32(GAME_EVENT_PLAYER_CONNECTED);
+    P.w_clientID(id_who);
+    cl->ps->net_Export(P, TRUE);
+    u_EventSend(P);
+    cl->net_Ready = TRUE;
+    SavePlayerProfile(cl, true);
+}
+
+bool game_sv_Roleplay::IsInsideSafeZone(const Fvector& pos) const
+{
+    if (!m_rp_cfg.safe_zone_enabled || !m_rp_cfg.has_safe_zone_pos || m_rp_cfg.safe_zone_radius_m <= 0.f)
+        return false;
+    const float r = m_rp_cfg.safe_zone_radius_m;
+    return pos.distance_to_sqr(m_rp_cfg.safe_zone_pos) <= r * r;
+}
+
+void game_sv_Roleplay::OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packet& P)
+{
+    CSE_Abstract* e_hitter = get_entity_from_eid(id_hitter);
+    CSE_Abstract* e_hitted = get_entity_from_eid(id_hitted);
+    if (e_hitter && e_hitted && smart_cast<CSE_ALifeCreatureActor*>(e_hitted))
+    {
+        Fvector p1 = e_hitter->Position();
+        Fvector p2 = e_hitted->Position();
+        if (IGameObject* o1 = Level().Objects.net_Find(id_hitter)) p1 = o1->Position();
+        if (IGameObject* o2 = Level().Objects.net_Find(id_hitted)) p2 = o2->Position();
+        if (IsInsideSafeZone(p1) || IsInsideSafeZone(p2))
+        {
+            SHit HitS;
+            HitS.Read_Packet(P);
+            HitS.power = 0.0f;
+            HitS.Write_Packet(P);
+            if (xrClientData* hitterCl = static_cast<xrClientData*>(get_client(id_hitter)))
+                SendRpChat(hitterCl->ID, "[RP]", "Safe zone: PvP is disabled here.", 2);
+            return;
+        }
+    }
+    inherited::OnPlayerHitPlayer(id_hitter, id_hitted, P);
 }
 
 bool game_sv_Roleplay::checkForRoundStart()
@@ -408,6 +560,18 @@ void game_sv_Roleplay::HandlePlayerCommand(
     case RpCommandKind::Radio:
         if (!m_rp_cfg.radio_enabled)
         {
+            SendRpChat(sender->ID, "[RP]", "Radio is disabled.", 2);
+            return;
+        }
+        if (cmd.args.empty())
+            return;
+        xr_sprintf(buf, "[RADIO] %s", profile.callsign.c_str());
+        BroadcastRpGlobal(buf, cmd.args.c_str(), 1);
+        return;
+
+    case RpCommandKind::FactionRadio:
+        if (!m_rp_cfg.radio_enabled)
+        {
             SendRpChat(sender->ID, "[RP]", "Faction radio is disabled.", 2);
             return;
         }
@@ -416,9 +580,23 @@ void game_sv_Roleplay::HandlePlayerCommand(
         BroadcastRpFaction(sender, profile, cmd.args.c_str());
         return;
 
+    case RpCommandKind::Pos:
+    {
+        Fvector pos{};
+        if (TryGetClientPos(sender, pos))
+        {
+            xr_sprintf(buf, "Level: %s | Pos: %.2f, %.2f, %.2f | SafeZone: %s",
+                Level().name().c_str() ? Level().name().c_str() : "?",
+                pos.x, pos.y, pos.z,
+                IsInsideSafeZone(pos) ? "yes" : "no");
+            SendRpChat(sender->ID, "[RP]", buf, 2);
+        }
+        return;
+    }
+
     case RpCommandKind::Help:
         SendRpChat(sender->ID, "[RP]",
-            "Chat: IC | /me | /do | /ooc | /r  ||  RP: /stats | /pay <name> <sum> | /buy <sect> | /sell <sect>", 2);
+            "Chat: IC | /me | /do | /ooc | /r (all) | /fr (faction) || /stats | /pos | /pay | /buy | /sell", 2);
         if (IsClientAdmin(sender))
             SendRpChat(sender->ID, "[ADMIN]",
                 "Admin: /tp x y z | /give <name> <sect> | /setmoney <name> <sum> | /setfaction <name> <id> | /heal <name> | /save", 1);
