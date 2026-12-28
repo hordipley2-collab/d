@@ -1,0 +1,361 @@
+#include "StdAfx.h"
+#include "rp_persistence.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
+
+namespace
+{
+xr_string TrimCopy(const char* s)
+{
+    if (!s)
+        return {};
+    while (*s && std::isspace(static_cast<unsigned char>(*s)))
+        ++s;
+    const size_t len = xr_strlen(s);
+    size_t end = len;
+    while (end > 0 && std::isspace(static_cast<unsigned char>(s[end - 1])))
+        --end;
+    return xr_string(s, end);
+}
+
+xr_string ToLowerAscii(const xr_string& in)
+{
+    xr_string out = in;
+    for (char& ch : out)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return out;
+}
+
+xr_vector<xr_string> SplitComma(pcstr raw)
+{
+    xr_vector<xr_string> out;
+    if (!raw || !*raw)
+        return out;
+    const char* p = raw;
+    while (*p)
+    {
+        const char* comma = std::strchr(p, ',');
+        const xr_string token = comma ? TrimCopy(xr_string(p, comma - p).c_str()) : TrimCopy(p);
+        if (!token.empty())
+            out.push_back(token);
+        if (!comma)
+            break;
+        p = comma + 1;
+    }
+    return out;
+}
+
+bool TryResolveConfigPath(pcstr relPath, string_path& outPath)
+{
+    outPath[0] = 0;
+    if (!FS.exist("$game_config$", relPath))
+        return false;
+    FS.update_path(outPath, "$game_config$", relPath);
+    return outPath[0] != 0;
+}
+
+void RegisterDefaultFactions(xr_map<xr_string, RpFactionConfig>& factions)
+{
+    auto add = [&](pcstr id, pcstr name, pcstr tag, pcstr outfit, pcstr weapon, pcstr ammo, u32 ammoCount)
+    {
+        RpFactionConfig fc;
+        fc.id = id;
+        fc.display_name = name;
+        fc.short_tag = tag;
+        fc.start_outfit = outfit;
+        fc.start_weapon = weapon;
+        fc.start_ammo_section = ammo;
+        fc.start_ammo_count = ammoCount;
+        fc.start_items.push_back({"medkit", 2});
+        fc.start_items.push_back({"bandage", 3});
+        fc.start_items.push_back({"wpn_knife", 1});
+        fc.start_items.push_back({"device_torch", 1});
+        fc.start_items.push_back({"bolt", 1});
+        factions[fc.id] = fc;
+    };
+
+    add("loner", "Loner", "[LN]", "stalker_outfit", "wpn_pm", "ammo_9x18_fmj", 48);
+    add("bandit", "Bandit", "[BN]", "novice_outfit", "wpn_pm", "ammo_9x18_fmj", 48);
+    add("duty", "Duty", "[DT]", "dolg_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
+    add("freedom", "Freedom", "[FR]", "svoboda_light_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
+    add("ecolog", "Ecologist", "[EC]", "scientific_outfit", "wpn_pb", "ammo_9x18_fmj", 32);
+    add("military", "Military", "[ML]", "specops_outfit", "wpn_ak74", "ammo_5.45x39_fmj", 60);
+    add("mercenary", "Mercenary", "[MC]", "stalker_outfit", "wpn_mp5", "ammo_9x19_fmj", 60);
+    add("clearsky", "Clear Sky", "[CS]", "cs_light_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
+}
+} // namespace
+
+bool RpServerConfig::IsAdminUid(pcstr uid) const
+{
+    if (!uid || !*uid)
+        return false;
+    const xr_string key = RpSanitizeKey(uid);
+    for (const auto& entry : admin_uids)
+    {
+        if (RpSanitizeKey(entry.c_str()) == key)
+            return true;
+    }
+    return false;
+}
+
+xr_string RpSanitizeKey(pcstr raw)
+{
+    xr_string out;
+    if (!raw)
+        return "unknown";
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(raw); *p; ++p)
+    {
+        if (std::isalnum(*p) || *p == '_' || *p == '-')
+            out.push_back(static_cast<char>(std::tolower(*p)));
+        else
+            out.push_back('_');
+    }
+    return out.empty() ? xr_string("unknown") : out;
+}
+
+RpParsedCommand RpParseChatCommand(pcstr rawText)
+{
+    RpParsedCommand parsed;
+    const xr_string trimmed = TrimCopy(rawText);
+    if (trimmed.empty() || trimmed[0] != '/')
+    {
+        parsed.kind = RpCommandKind::IC;
+        parsed.args = trimmed;
+        return parsed;
+    }
+
+    size_t sp = trimmed.find_first_of(" \t");
+    const xr_string verb = ToLowerAscii(sp == xr_string::npos ? trimmed.substr(1) : trimmed.substr(1, sp - 1));
+    parsed.verb = verb;
+    parsed.args = sp == xr_string::npos ? xr_string() : TrimCopy(trimmed.c_str() + sp + 1);
+
+    if (verb == "me") parsed.kind = RpCommandKind::Me;
+    else if (verb == "do") parsed.kind = RpCommandKind::Do;
+    else if (verb == "ooc") parsed.kind = RpCommandKind::OOC;
+    else if (verb == "r" || verb == "radio") parsed.kind = RpCommandKind::Radio;
+    else if (verb == "help") parsed.kind = RpCommandKind::Help;
+    else if (verb == "stats" || verb == "profile") parsed.kind = RpCommandKind::Stats;
+    else if (verb == "pay") parsed.kind = RpCommandKind::Pay;
+    else if (verb == "buy") parsed.kind = RpCommandKind::Buy;
+    else if (verb == "sell") parsed.kind = RpCommandKind::Sell;
+    else if (verb == "tp") parsed.kind = RpCommandKind::AdminTeleport;
+    else if (verb == "give") parsed.kind = RpCommandKind::AdminGive;
+    else if (verb == "setmoney") parsed.kind = RpCommandKind::AdminSetMoney;
+    else if (verb == "setfaction") parsed.kind = RpCommandKind::AdminSetFaction;
+    else if (verb == "heal") parsed.kind = RpCommandKind::AdminHeal;
+    else if (verb == "save") parsed.kind = RpCommandKind::AdminSave;
+    else parsed.kind = RpCommandKind::Unknown;
+
+    return parsed;
+}
+
+bool CRpIniStorage::Load(pcstr path)
+{
+    xr_strcpy(m_path, sizeof(m_path), path ? path : "");
+    m_profiles.clear();
+    m_dirty = false;
+
+    if (!m_path[0] || !FS.exist(m_path))
+        return true; // Fresh DB is valid.
+
+    CInifile ini(m_path, TRUE, TRUE, FALSE);
+    for (const auto* sect : ini.sections())
+    {
+        if (!sect || !sect->Name.c_str())
+            continue;
+        RpPlayerProfile p;
+        p.uid = sect->Name.c_str();
+        p.callsign = READ_IF_EXISTS(&ini, r_string, sect->Name.c_str(), "callsign", p.uid.c_str());
+        p.faction = READ_IF_EXISTS(&ini, r_string, sect->Name.c_str(), "faction", "loner");
+        p.money = READ_IF_EXISTS(&ini, r_s32, sect->Name.c_str(), "money", 500);
+        p.is_admin = !!READ_IF_EXISTS(&ini, r_bool, sect->Name.c_str(), "is_admin", false);
+        p.starter_given = !!READ_IF_EXISTS(&ini, r_bool, sect->Name.c_str(), "starter_given", false);
+        p.health = READ_IF_EXISTS(&ini, r_float, sect->Name.c_str(), "health", 1.0f);
+        p.has_pos = !!READ_IF_EXISTS(&ini, r_bool, sect->Name.c_str(), "has_pos", false);
+        p.pos.x = READ_IF_EXISTS(&ini, r_float, sect->Name.c_str(), "pos_x", 0.f);
+        p.pos.y = READ_IF_EXISTS(&ini, r_float, sect->Name.c_str(), "pos_y", 0.f);
+        p.pos.z = READ_IF_EXISTS(&ini, r_float, sect->Name.c_str(), "pos_z", 0.f);
+        p.level_name = READ_IF_EXISTS(&ini, r_string, sect->Name.c_str(), "level_name", "");
+        m_profiles[p.uid] = p;
+    }
+    return true;
+}
+
+bool CRpIniStorage::Save()
+{
+    if (!m_path[0])
+        return false;
+    if (!m_dirty)
+        return true;
+
+    CInifile ini(m_path, FALSE, FALSE, FALSE);
+    for (const auto& [uid, p] : m_profiles)
+    {
+        pcstr sect = uid.c_str();
+        ini.w_string(sect, "callsign", p.callsign.c_str());
+        ini.w_string(sect, "faction", p.faction.c_str());
+        ini.w_s32(sect, "money", p.money);
+        ini.w_bool(sect, "is_admin", p.is_admin);
+        ini.w_bool(sect, "starter_given", p.starter_given);
+        ini.w_float(sect, "health", p.health);
+        ini.w_bool(sect, "has_pos", p.has_pos);
+        ini.w_float(sect, "pos_x", p.pos.x);
+        ini.w_float(sect, "pos_y", p.pos.y);
+        ini.w_float(sect, "pos_z", p.pos.z);
+        ini.w_string(sect, "level_name", p.level_name.c_str());
+    }
+    const bool ok = ini.save_as(m_path);
+    if (ok)
+        m_dirty = false;
+    return ok;
+}
+
+bool CRpIniStorage::TryGetProfile(pcstr uid, RpPlayerProfile& out) const
+{
+    const auto it = m_profiles.find(RpSanitizeKey(uid));
+    if (it == m_profiles.end())
+        return false;
+    out = it->second;
+    return true;
+}
+
+void CRpIniStorage::UpsertProfile(const RpPlayerProfile& profile)
+{
+    const xr_string key = RpSanitizeKey(profile.uid.c_str());
+    RpPlayerProfile copy = profile;
+    copy.uid = key;
+    m_profiles[key] = copy;
+    m_dirty = true;
+}
+
+RpServerConfig RpLoadServerConfig()
+{
+    RpServerConfig cfg;
+    string_path path;
+    if (!TryResolveConfigPath("rp\\rp_server.ltx", path))
+    {
+        Msg("~ [RP] configs\\rp\\rp_server.ltx not found, using built-in defaults");
+        return cfg;
+    }
+
+    CInifile ini(path, TRUE, TRUE, FALSE);
+    if (ini.section_exist("rp_server"))
+    {
+        cfg.server_name = READ_IF_EXISTS(&ini, r_string, "rp_server", "server_name", cfg.server_name.c_str());
+        cfg.default_faction = READ_IF_EXISTS(&ini, r_string, "rp_server", "default_faction", cfg.default_faction.c_str());
+        cfg.start_money = READ_IF_EXISTS(&ini, r_s32, "rp_server", "start_money", cfg.start_money);
+        cfg.autosave_interval_s = static_cast<u32>(
+            std::max(10, READ_IF_EXISTS(&ini, r_s32, "rp_server", "autosave_interval_s", static_cast<s32>(cfg.autosave_interval_s))));
+        cfg.ic_chat_radius_m = READ_IF_EXISTS(&ini, r_float, "rp_server", "ic_chat_radius_m", cfg.ic_chat_radius_m);
+        cfg.me_do_radius_m = READ_IF_EXISTS(&ini, r_float, "rp_server", "me_do_radius_m", cfg.me_do_radius_m);
+        cfg.ooc_enabled = !!READ_IF_EXISTS(&ini, r_bool, "rp_server", "ooc_enabled", cfg.ooc_enabled);
+        cfg.radio_enabled = !!READ_IF_EXISTS(&ini, r_bool, "rp_server", "radio_enabled", cfg.radio_enabled);
+        cfg.death_drop_money_pct = READ_IF_EXISTS(&ini, r_float, "rp_server", "death_drop_money_pct", cfg.death_drop_money_pct);
+        cfg.respawn_delay_s = static_cast<u32>(
+            std::max(1, READ_IF_EXISTS(&ini, r_s32, "rp_server", "respawn_delay_s", static_cast<s32>(cfg.respawn_delay_s))));
+    }
+    if (ini.section_exist("rp_admin") && ini.line_exist("rp_admin", "admin_uids"))
+    {
+        cfg.admin_uids = SplitComma(ini.r_string("rp_admin", "admin_uids"));
+    }
+    return cfg;
+}
+
+xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig()
+{
+    xr_map<xr_string, RpFactionConfig> factions;
+    string_path path;
+    if (!TryResolveConfigPath("rp\\rp_factions.ltx", path))
+    {
+        RegisterDefaultFactions(factions);
+        return factions;
+    }
+
+    CInifile ini(path, TRUE, TRUE, FALSE);
+    if (!ini.section_exist("rp_factions") || !ini.line_exist("rp_factions", "list"))
+    {
+        RegisterDefaultFactions(factions);
+        return factions;
+    }
+
+    for (const auto& idRaw : SplitComma(ini.r_string("rp_factions", "list")))
+    {
+        const xr_string id = ToLowerAscii(idRaw);
+        string128 sect;
+        xr_sprintf(sect, "faction_%s", id.c_str());
+        if (!ini.section_exist(sect))
+            continue;
+
+        RpFactionConfig fc;
+        fc.id = id;
+        fc.display_name = READ_IF_EXISTS(&ini, r_string, sect, "display_name", id.c_str());
+        fc.short_tag = READ_IF_EXISTS(&ini, r_string, sect, "short_tag", "[?]");
+        fc.start_outfit = READ_IF_EXISTS(&ini, r_string, sect, "start_outfit", "");
+        fc.start_weapon = READ_IF_EXISTS(&ini, r_string, sect, "start_weapon", "");
+
+        if (ini.line_exist(sect, "start_ammo"))
+        {
+            const auto ammoTokens = SplitComma(ini.r_string(sect, "start_ammo"));
+            if (!ammoTokens.empty())
+                fc.start_ammo_section = ammoTokens[0];
+            if (ammoTokens.size() >= 2)
+                fc.start_ammo_count = static_cast<u32>(std::max(0, std::atoi(ammoTokens[1].c_str())));
+        }
+
+        if (ini.line_exist(sect, "start_items"))
+        {
+            const auto itemTokens = SplitComma(ini.r_string(sect, "start_items"));
+            for (size_t i = 0; i + 1 < itemTokens.size(); i += 2)
+            {
+                const int cnt = std::atoi(itemTokens[i + 1].c_str());
+                if (cnt > 0)
+                    fc.start_items.push_back({itemTokens[i], static_cast<u32>(cnt)});
+            }
+        }
+        factions[fc.id] = fc;
+    }
+
+    if (factions.empty())
+        RegisterDefaultFactions(factions);
+    return factions;
+}
+
+xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig()
+{
+    xr_map<xr_string, RpTraderItem> items;
+    string_path path;
+    if (!TryResolveConfigPath("rp\\rp_economy.ltx", path))
+    {
+        items["bandage"] = {"bandage", 90, 35};
+        items["medkit"] = {"medkit", 350, 140};
+        items["bread"] = {"bread", 40, 15};
+        items["ammo_9x18_fmj"] = {"ammo_9x18_fmj", 150, 60};
+        items["ammo_5.45x39_fmj"] = {"ammo_5.45x39_fmj", 320, 130};
+        items["wpn_pm"] = {"wpn_pm", 550, 220};
+        items["wpn_ak74u"] = {"wpn_ak74u", 2800, 1120};
+        return items;
+    }
+
+    CInifile ini(path, TRUE, TRUE, FALSE);
+    if (!ini.section_exist("trader_general"))
+        return items;
+
+    const CInifile::Sect& sect = ini.r_section("trader_general");
+    for (const auto& kv : sect.Data)
+    {
+        if (kv.first == "display_name")
+            continue;
+        const auto parts = SplitComma(kv.second.c_str());
+        if (parts.size() < 2)
+            continue;
+        RpTraderItem item;
+        item.section = kv.first.c_str();
+        item.buy_price = std::max(0, std::atoi(parts[0].c_str()));
+        item.sell_price = std::max(0, std::atoi(parts[1].c_str()));
+        items[item.section] = item;
+    }
+    return items;
+}

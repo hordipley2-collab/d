@@ -1,0 +1,39 @@
+name: Build OpenXRay RP (Windows x64 Release)
+
+on:
+  push:
+    branches:
+      - rp-mvp
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-win64-release:
+    name: Windows Release x64 (RP)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - uses: nuget/setup-nuget@v2
+
+      - name: Restore NuGet packages
+        run: nuget restore src\engine.sln
+
+      - name: Build Release x64
+        working-directory: src
+        run: msbuild /m /p:Configuration="Release" /p:Platform="x64" engine.sln
+
+      - name: Pack build artifact
+        shell: cmd
+        run: misc\windows\xr_pack_build.cmd "Release" "x64"
+
+      - name: Upload OpenXRay RP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenXRay-RP-Release-x64-${{ github.run_number }}
+          path: res/OpenXRay.*.7z

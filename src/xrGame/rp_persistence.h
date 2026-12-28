@@ -1,0 +1,122 @@
+#pragma once
+
+#include "xrCore/xr_ini.h"
+#include "xrCommon/xr_string.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_map.h"
+
+struct RpPlayerProfile
+{
+    xr_string uid;
+    xr_string callsign;
+    xr_string faction;
+    s32 money = 500;
+    bool is_admin = false;
+    bool starter_given = false;
+    float health = 1.0f;
+    bool has_pos = false;
+    Fvector pos{};
+    xr_string level_name;
+};
+
+struct RpItemEntry
+{
+    xr_string section;
+    u32 count = 1;
+};
+
+struct RpFactionConfig
+{
+    xr_string id;
+    xr_string display_name;
+    xr_string short_tag;
+    xr_string start_outfit;
+    xr_string start_weapon;
+    xr_string start_ammo_section;
+    u32 start_ammo_count = 0;
+    xr_vector<RpItemEntry> start_items;
+};
+
+struct RpTraderItem
+{
+    xr_string section;
+    s32 buy_price = 0;
+    s32 sell_price = 0;
+};
+
+struct RpServerConfig
+{
+    xr_string server_name = "OpenXRay RP [Dev]";
+    xr_string db_file = "rp_players.ltx";
+    xr_string default_faction = "loner";
+    s32 start_money = 500;
+    u32 autosave_interval_s = 60;
+    float ic_chat_radius_m = 20.0f;
+    float me_do_radius_m = 25.0f;
+    bool ooc_enabled = true;
+    bool radio_enabled = true;
+    float death_drop_money_pct = 0.25f;
+    u32 respawn_delay_s = 5;
+    xr_vector<xr_string> admin_uids;
+
+    bool IsAdminUid(pcstr uid) const;
+};
+
+enum class RpCommandKind : u8
+{
+    IC = 0,
+    Me,
+    Do,
+    OOC,
+    Radio,
+    Help,
+    Stats,
+    Pay,
+    Buy,
+    Sell,
+    AdminTeleport,
+    AdminGive,
+    AdminSetMoney,
+    AdminSetFaction,
+    AdminHeal,
+    AdminSave,
+    Unknown
+};
+
+struct RpParsedCommand
+{
+    RpCommandKind kind = RpCommandKind::IC;
+    xr_string verb;
+    xr_string args;
+};
+
+class IRPStorage
+{
+public:
+    virtual ~IRPStorage() = default;
+    virtual bool Load(pcstr path) = 0;
+    virtual bool Save() = 0;
+    virtual bool TryGetProfile(pcstr uid, RpPlayerProfile& out) const = 0;
+    virtual void UpsertProfile(const RpPlayerProfile& profile) = 0;
+};
+
+// Zero-dependency persistent storage backed by CInifile ($app_data_root$\rp_players.ltx).
+// Designed behind IRPStorage so SQLite can be dropped in later without touching game_sv_Roleplay.
+class CRpIniStorage final : public IRPStorage
+{
+    string_path m_path{};
+    xr_map<xr_string, RpPlayerProfile> m_profiles;
+    bool m_dirty = false;
+
+public:
+    bool Load(pcstr path) override;
+    bool Save() override;
+    bool TryGetProfile(pcstr uid, RpPlayerProfile& out) const override;
+    void UpsertProfile(const RpPlayerProfile& profile) override;
+};
+
+xr_string RpSanitizeKey(pcstr raw);
+RpParsedCommand RpParseChatCommand(pcstr rawText);
+RpServerConfig RpLoadServerConfig();
+xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig();
+xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig();

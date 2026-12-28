@@ -1,0 +1,56 @@
+#pragma once
+
+#include "game_sv_deathmatch.h"
+#include "rp_persistence.h"
+
+class game_sv_Roleplay : public game_sv_Deathmatch
+{
+    using inherited = game_sv_Deathmatch;
+
+protected:
+    RpServerConfig m_rp_cfg;
+    xr_map<xr_string, RpFactionConfig> m_factions;
+    xr_map<xr_string, RpTraderItem> m_trader_items;
+    CRpIniStorage m_storage;
+    xr_map<u32, RpPlayerProfile> m_active_profiles; // keyed by ClientID::value()
+    u32 m_last_autosave_ms = 0;
+
+    bool checkForTimeLimit() override { return false; }
+    bool checkForFragLimit() override { return false; }
+    bool checkForRoundEnd() override { return false; }
+    bool checkForRoundStart() override;
+
+    xr_string GetPlayerUid(const xrClientData* cl) const;
+    RpPlayerProfile* GetActiveProfile(ClientID id);
+    const RpPlayerProfile* GetActiveProfile(ClientID id) const;
+    const RpFactionConfig* FindFaction(pcstr factionId) const;
+    bool IsClientAdmin(const xrClientData* cl) const;
+    xrClientData* FindClientByCallsign(pcstr callsign) const;
+    bool TryGetClientPos(const xrClientData* cl, Fvector& outPos) const;
+
+    void SavePlayerProfile(xrClientData* cl, bool flushNow);
+    void SaveAllProfiles(bool flushNow);
+    void SpawnSimpleItemForActor(u16 actorId, pcstr section);
+    void SendRpChat(ClientID targetId, pcstr sender, pcstr text, s16 colorIdx = 0);
+    void BroadcastRpRadius(const xrClientData* sender, pcstr senderName, pcstr text, float radiusM, s16 colorIdx);
+    void BroadcastRpFaction(const xrClientData* sender, const RpPlayerProfile& senderProfile, pcstr text);
+    void BroadcastRpGlobal(pcstr senderName, pcstr text, s16 colorIdx);
+
+    void HandlePlayerCommand(xrClientData* sender, RpPlayerProfile& profile, const RpParsedCommand& cmd);
+
+public:
+    game_sv_Roleplay();
+    ~game_sv_Roleplay() override;
+
+    LPCSTR type_name() const override { return "roleplay"; }
+    void Create(shared_str& options) override;
+    void Update() override;
+
+    void OnPlayerConnect(ClientID id_who) override;
+    void OnPlayerDisconnect(ClientID id_who, pstr Name, u16 GameID) override;
+    void Money_SetStart(ClientID id_who) override;
+    void SpawnWeaponsForActor(CSE_Abstract* pE, game_PlayerState* ps) override;
+    BOOL CanHaveFriendlyFire() override { return TRUE; }
+
+    void HandleChatMessage(NET_Packet* P, xrClientData* sender);
+};
