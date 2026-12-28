@@ -17,6 +17,20 @@ void IGame_ObjectPool::prefetch()
     string256 section;
     // prefetch objects
     strconcat(sizeof(section), section, "prefetch_objects_", g_pGamePersistent->m_game_params.m_game_type);
+    if (!pSettings->section_exist(section))
+    {
+        if (pSettings->section_exist("prefetch_objects_dm"))
+            xr_strcpy(section, "prefetch_objects_dm");
+        else if (pSettings->section_exist("prefetch_objects_deathmatch"))
+            xr_strcpy(section, "prefetch_objects_deathmatch");
+        else if (pSettings->section_exist("prefetch_objects_single"))
+            xr_strcpy(section, "prefetch_objects_single");
+        else
+        {
+            GEnv.Render->model_Logging(true);
+            return;
+        }
+    }
     CInifile::Sect const& sect = pSettings->r_section(section);
     for (const auto& item : sect.Data)
     {

@@ -255,6 +255,16 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
 
     Core.Initialize("OpenXRay", commandLine, true, *fsgame ? fsgame : nullptr);
 
+    auto dedLog = [](pcstr step)
+    {
+        if (GEnv.isDedicatedServer)
+        {
+            Msg("* [DEDICATED] %s", step);
+            FlushLog();
+        }
+    };
+
+    dedLog("InitSettings");
     InitSettings();
     // Adjust player & computer name for Asian
     if (pSettings->line_exist("string_table", "no_native_input"))
@@ -263,20 +273,31 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         xr_strcpy(Core.CompName, sizeof(Core.CompName), "Computer");
     }
 
+    dedLog("Device.InitializeImGui");
     Device.InitializeImGui();
+    dedLog("Device.FillVideoModes");
     Device.FillVideoModes();
+    dedLog("Wait(inputTask)");
     TaskScheduler->Wait(inputTask);
+    dedLog("InitConsole");
     InitConsole();
 
+    dedLog("Engine.Initialize");
     Engine.Initialize(game, modules);
+    dedLog("Device.Initialize");
     Device.Initialize();
 
+    dedLog("Console->OnDeviceInitialize");
     Console->OnDeviceInitialize();
 
+    dedLog("execUserScript");
     execUserScript();
+    dedLog("InitializeDiscord");
     InitializeDiscord();
 
+    dedLog("Wait(createSoundDevicesList)");
     TaskScheduler->Wait(createSoundDevicesList);
+    dedLog("Engine.Sound.Create");
     Engine.Sound.Create();
 
     // ...command line for auto start

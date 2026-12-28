@@ -424,6 +424,20 @@ void CModelPool::Prefetch()
     // prefetch visuals
     string256 section;
     strconcat(sizeof(section), section, "prefetch_visuals_", g_pGamePersistent->m_game_params.m_game_type);
+    if (!pSettings->section_exist(section))
+    {
+        if (pSettings->section_exist("prefetch_visuals_dm"))
+            xr_strcpy(section, "prefetch_visuals_dm");
+        else if (pSettings->section_exist("prefetch_visuals_deathmatch"))
+            xr_strcpy(section, "prefetch_visuals_deathmatch");
+        else if (pSettings->section_exist("prefetch_visuals_single"))
+            xr_strcpy(section, "prefetch_visuals_single");
+        else
+        {
+            Logging(TRUE);
+            return;
+        }
+    }
     const CInifile::Sect& sect = pSettings->r_section(section);
     for (auto I = sect.Data.cbegin(); I != sect.Data.cend(); ++I)
     {
