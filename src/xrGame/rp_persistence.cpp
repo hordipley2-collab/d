@@ -38,7 +38,7 @@ xr_vector<xr_string> SplitComma(pcstr raw)
     while (*p)
     {
         const char* comma = std::strchr(p, ',');
-        const xr_string token = comma ? TrimCopy(xr_string(p, comma - p).c_str()) : TrimCopy(p);
+        const xr_string token = comma ? TrimCopy(xr_string(p, static_cast<size_t>(comma - p)).c_str()) : TrimCopy(p);
         if (!token.empty())
             out.push_back(token);
         if (!comma)

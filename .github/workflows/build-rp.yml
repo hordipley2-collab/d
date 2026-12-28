@@ -25,8 +25,26 @@ jobs:
         run: nuget restore src\engine.sln
 
       - name: Build Release x64
+        shell: pwsh
         working-directory: src
-        run: msbuild /m /p:Configuration="Release" /p:Platform="x64" engine.sln
+        run: |
+          msbuild /m /p:Configuration="Release" /p:Platform="x64" engine.sln 2>&1 | Tee-Object -FilePath ..\msbuild.log
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0) {
+            "## Build errors (exit $rc)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            '```text' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            Get-Content ..\msbuild.log | Select-String -Pattern "error C[0-9]+|error LNK[0-9]+|error MSB[0-9]+|fatal error" |
+              Select-Object -First 80 | ForEach-Object { $_.Line } | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            exit $rc
+          }
+
+      - name: Upload MSBuild log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msbuild-log-${{ github.run_number }}
+          path: msbuild.log
 
       - name: Pack build artifact
         shell: cmd
