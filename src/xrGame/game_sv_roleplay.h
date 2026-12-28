@@ -11,6 +11,7 @@ protected:
     RpServerConfig m_rp_cfg;
     xr_map<xr_string, RpFactionConfig> m_factions;
     xr_map<xr_string, RpTraderItem> m_trader_items;
+    xr_map<xr_string, RpLocationConfig> m_locations;
     CRpIniStorage m_storage;
     xr_map<u32, RpPlayerProfile> m_active_profiles; // keyed by ClientID::value()
     u32 m_last_autosave_ms = 0;
@@ -24,8 +25,10 @@ protected:
     RpPlayerProfile* GetActiveProfile(ClientID id);
     const RpPlayerProfile* GetActiveProfile(ClientID id) const;
     const RpFactionConfig* FindFaction(pcstr factionId) const;
+    const RpLocationConfig* FindLocation(pcstr levelName) const;
     bool IsClientAdmin(const xrClientData* cl) const;
     xrClientData* FindClientByCallsign(pcstr callsign) const;
+    xrClientData* FindClientByPlayerState(const game_PlayerState* ps_who) const;
     bool TryGetClientPos(const xrClientData* cl, Fvector& outPos) const;
 
     void SavePlayerProfile(xrClientData* cl, bool flushNow);

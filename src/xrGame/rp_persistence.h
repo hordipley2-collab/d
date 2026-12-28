@@ -46,6 +46,20 @@ struct RpTraderItem
     s32 sell_price = 0;
 };
 
+struct RpLocationConfig
+{
+    xr_string level_name;
+    xr_string display_name;
+    bool has_spawn_pos = false;
+    Fvector spawn_pos{};
+    bool has_safe_zone_pos = false;
+    Fvector safe_zone_pos{};
+    float safe_zone_radius_m = 45.0f;
+    bool has_trader_pos = false;
+    Fvector trader_pos{};
+    xr_map<xr_string, Fvector> faction_spawns;
+};
+
 struct RpServerConfig
 {
     xr_string server_name = "OpenXRay RP [Dev]";
@@ -130,4 +144,5 @@ RpParsedCommand RpParseChatCommand(pcstr rawText);
 RpServerConfig RpLoadServerConfig();
 xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig();
 xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig();
+xr_map<xr_string, RpLocationConfig> RpLoadLocationsConfig();
 bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius);

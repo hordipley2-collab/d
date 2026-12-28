@@ -290,13 +290,13 @@ RpServerConfig RpLoadServerConfig()
         cfg.safe_zone_enabled = !!READ_IF_EXISTS(&ini, r_bool, "rp_server", "safe_zone_enabled", cfg.safe_zone_enabled);
         cfg.safe_zone_radius_m = READ_IF_EXISTS(&ini, r_float, "rp_server", "safe_zone_radius_m", cfg.safe_zone_radius_m);
         if (ini.line_exist("rp_server", "spawn_pos"))
-            cfg.has_spawn_pos = TryParseVec3(ini.r_string("rp_server", "spawn_pos"), cfg.spawn_pos);
+            cfg.has_spawn_pos = TryParseVec3(SafeReadStr(ini, "rp_server", "spawn_pos", "").c_str(), cfg.spawn_pos);
         if (ini.line_exist("rp_server", "safe_zone_pos"))
-            cfg.has_safe_zone_pos = TryParseVec3(ini.r_string("rp_server", "safe_zone_pos"), cfg.safe_zone_pos);
+            cfg.has_safe_zone_pos = TryParseVec3(SafeReadStr(ini, "rp_server", "safe_zone_pos", "").c_str(), cfg.safe_zone_pos);
     }
     if (ini.section_exist("rp_admin") && ini.line_exist("rp_admin", "admin_uids"))
     {
-        cfg.admin_uids = SplitComma(ini.r_string("rp_admin", "admin_uids"));
+        cfg.admin_uids = SplitComma(SafeReadStr(ini, "rp_admin", "admin_uids", "").c_str());
     }
     return cfg;
 }
@@ -342,7 +342,7 @@ xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig()
                 fc.start_ammo_count = static_cast<u32>(std::max(0, std::atoi(ammoTokens[1].c_str())));
         }
         if (ini.line_exist(sect, "spawn_pos"))
-            fc.has_spawn_pos = TryParseVec3(ini.r_string(sect, "spawn_pos"), fc.spawn_pos);
+            fc.has_spawn_pos = TryParseVec3(SafeReadStr(ini, sect, "spawn_pos", "").c_str(), fc.spawn_pos);
 
         if (ini.line_exist(sect, "start_items"))
         {
@@ -397,6 +397,44 @@ xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig()
         items[item.section] = item;
     }
     return items;
+}
+
+xr_map<xr_string, RpLocationConfig> RpLoadLocationsConfig()
+{
+    xr_map<xr_string, RpLocationConfig> locations;
+    string_path path;
+    if (!TryResolveConfigPath("rp\\rp_locations.ltx", path))
+        return locations;
+
+    CInifile ini(path, TRUE, TRUE, FALSE);
+    for (const auto* sect : ini.sections())
+    {
+        if (!sect || !sect->Name.c_str())
+            continue;
+        pcstr sectName = sect->Name.c_str();
+        RpLocationConfig loc;
+        loc.level_name = ToLowerAscii(sectName);
+        loc.display_name = SafeReadStr(ini, sectName, "display_name", sectName);
+        loc.safe_zone_radius_m = READ_IF_EXISTS(&ini, r_float, sectName, "safe_zone_radius_m", 45.0f);
+        if (ini.line_exist(sectName, "spawn_pos"))
+            loc.has_spawn_pos = TryParseVec3(SafeReadStr(ini, sectName, "spawn_pos", "").c_str(), loc.spawn_pos);
+        if (ini.line_exist(sectName, "safe_zone_pos"))
+            loc.has_safe_zone_pos = TryParseVec3(SafeReadStr(ini, sectName, "safe_zone_pos", "").c_str(), loc.safe_zone_pos);
+        if (ini.line_exist(sectName, "trader_pos"))
+            loc.has_trader_pos = TryParseVec3(SafeReadStr(ini, sectName, "trader_pos", "").c_str(), loc.trader_pos);
+
+        for (const auto& kv : sect->Data)
+        {
+            pcstr key = kv.first.c_str();
+            if (!key || std::strncmp(key, "spawn_", 6) != 0 || std::strcmp(key, "spawn_pos") == 0)
+                continue;
+            Fvector fpos{};
+            if (TryParseVec3(kv.second.c_str(), fpos))
+                loc.faction_spawns[ToLowerAscii(key + 6)] = fpos;
+        }
+        locations[loc.level_name] = loc;
+    }
+    return locations;
 }
 
 bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius)

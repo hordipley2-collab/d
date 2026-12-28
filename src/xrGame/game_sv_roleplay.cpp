@@ -8,6 +8,7 @@
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "xrNetServer/NET_Messages.h"
 
+#include <cctype>
 #include <cstdlib>
 #include <cstdio>
 
@@ -26,6 +27,7 @@ void game_sv_Roleplay::Create(shared_str& options)
     m_rp_cfg = RpLoadServerConfig();
     m_factions = RpLoadFactionsConfig();
     m_trader_items = RpLoadEconomyConfig();
+    m_locations = RpLoadLocationsConfig();
 
     string_path dbPath;
     FS.update_path(dbPath, "$app_data_root$", m_rp_cfg.db_file.c_str());
@@ -44,11 +46,29 @@ void game_sv_Roleplay::Create(shared_str& options)
     ::Random.seed(CPU::GetTicks());
 
     LoadTeams();
+    pcstr curLevelName = Level().name().c_str() ? Level().name().c_str() : "";
+    if (!m_rp_cfg.has_spawn_pos || !m_rp_cfg.has_safe_zone_pos)
+    {
+        if (const RpLocationConfig* loc = FindLocation(curLevelName))
+        {
+            if (!m_rp_cfg.has_spawn_pos && loc->has_spawn_pos)
+            {
+                m_rp_cfg.has_spawn_pos = true;
+                m_rp_cfg.spawn_pos = loc->spawn_pos;
+            }
+            if (!m_rp_cfg.has_safe_zone_pos && loc->has_safe_zone_pos)
+            {
+                m_rp_cfg.has_safe_zone_pos = true;
+                m_rp_cfg.safe_zone_pos = loc->safe_zone_pos;
+                m_rp_cfg.safe_zone_radius_m = loc->safe_zone_radius_m;
+            }
+        }
+    }
     if (!m_rp_cfg.has_spawn_pos || !m_rp_cfg.has_safe_zone_pos)
     {
         Fvector defSpawn{}, defSafe{};
         float defRadius = m_rp_cfg.safe_zone_radius_m;
-        if (RpGetDefaultSpawnForLevel(Level().name().c_str(), defSpawn, defSafe, defRadius))
+        if (RpGetDefaultSpawnForLevel(curLevelName, defSpawn, defSafe, defRadius))
         {
             if (!m_rp_cfg.has_spawn_pos)
             {
@@ -65,12 +85,15 @@ void game_sv_Roleplay::Create(shared_str& options)
     }
     switch_Phase(GAME_PHASE_INPROGRESS);
 
-    Msg("* [RP] Roleplay world initialized: %s | level=%s (factions=%u, trader_items=%u, spawn=%.1f,%.1f,%.1f, db=%s)",
+    Msg("* [RP] Roleplay world initialized: %s | level=%s (factions=%u, trader_items=%u, locations=%u, spawn=%.1f,%.1f,%.1f, safe=%.1f,%.1f,%.1f r=%.0f, db=%s)",
         m_rp_cfg.server_name.c_str(),
-        Level().name().c_str() ? Level().name().c_str() : "?",
+        curLevelName[0] ? curLevelName : "?",
         static_cast<u32>(m_factions.size()),
         static_cast<u32>(m_trader_items.size()),
+        static_cast<u32>(m_locations.size()),
         m_rp_cfg.spawn_pos.x, m_rp_cfg.spawn_pos.y, m_rp_cfg.spawn_pos.z,
+        m_rp_cfg.safe_zone_pos.x, m_rp_cfg.safe_zone_pos.y, m_rp_cfg.safe_zone_pos.z,
+        m_rp_cfg.safe_zone_radius_m,
         dbPath);
 }
 
@@ -87,7 +110,10 @@ void game_sv_Roleplay::assign_RP(CSE_Abstract* E, game_PlayerState* ps_who)
 
     if (ps_who)
     {
-        if (xrClientData* cl = static_cast<xrClientData*>(get_client(ps_who->GameID)))
+        xrClientData* cl = FindClientByPlayerState(ps_who);
+        if (!cl)
+            cl = static_cast<xrClientData*>(get_client(ps_who->GameID));
+        if (cl)
         {
             if (const RpPlayerProfile* p = GetActiveProfile(cl->ID))
             {
@@ -97,6 +123,18 @@ void game_sv_Roleplay::assign_RP(CSE_Abstract* E, game_PlayerState* ps_who)
                     E->o_Position.set(p->pos);
                     E->o_Angle.set(0.f, 0.f, 0.f);
                     return;
+                }
+                if (const RpLocationConfig* loc = FindLocation(curLvl))
+                {
+                    const auto it = loc->faction_spawns.find(p->faction);
+                    if (it != loc->faction_spawns.end())
+                    {
+                        const float ox = ::Random.randF(-0.8f, 0.8f);
+                        const float oz = ::Random.randF(-0.8f, 0.8f);
+                        E->o_Position.set(it->second.x + ox, it->second.y, it->second.z + oz);
+                        E->o_Angle.set(0.f, 0.f, 0.f);
+                        return;
+                    }
                 }
                 if (const RpFactionConfig* fc = FindFaction(p->faction.c_str()))
                 {
@@ -243,6 +281,34 @@ const RpFactionConfig* game_sv_Roleplay::FindFaction(pcstr factionId) const
         return nullptr;
     const auto it = m_factions.find(xr_string(factionId));
     return it == m_factions.end() ? nullptr : &it->second;
+}
+
+const RpLocationConfig* game_sv_Roleplay::FindLocation(pcstr levelName) const
+{
+    if (!levelName || !*levelName)
+        return nullptr;
+    xr_string key = levelName;
+    for (char& ch : key)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    const auto it = m_locations.find(key);
+    return it == m_locations.end() ? nullptr : &it->second;
+}
+
+xrClientData* game_sv_Roleplay::FindClientByPlayerState(const game_PlayerState* ps_who) const
+{
+    if (!ps_who)
+        return nullptr;
+    xrClientData* found = nullptr;
+    auto finder = [&](IClient* client)
+    {
+        if (found)
+            return;
+        xrClientData* cl = static_cast<xrClientData*>(client);
+        if (cl && cl->ps == ps_who)
+            found = cl;
+    };
+    m_server->ForEachClientDo(finder);
+    return found;
 }
 
 bool game_sv_Roleplay::IsClientAdmin(const xrClientData* cl) const
