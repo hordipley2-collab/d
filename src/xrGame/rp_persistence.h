@@ -64,7 +64,7 @@ struct RpServerConfig
 
 enum class RpCommandKind : u8
 {
-    IC = 0,
+    LocalChat = 0,
     Me,
     Do,
     OOC,
@@ -85,7 +85,7 @@ enum class RpCommandKind : u8
 
 struct RpParsedCommand
 {
-    RpCommandKind kind = RpCommandKind::IC;
+    RpCommandKind kind = RpCommandKind::LocalChat;
     xr_string verb;
     xr_string args;
 };

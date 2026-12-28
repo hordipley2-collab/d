@@ -375,7 +375,7 @@ void game_sv_Roleplay::HandlePlayerCommand(
 
     switch (cmd.kind)
     {
-    case RpCommandKind::IC:
+    case RpCommandKind::LocalChat:
         BroadcastRpRadius(sender, profile.callsign.c_str(), cmd.args.c_str(), m_rp_cfg.ic_chat_radius_m, 0);
         return;
 

@@ -122,7 +122,7 @@ RpParsedCommand RpParseChatCommand(pcstr rawText)
     const xr_string trimmed = TrimCopy(rawText);
     if (trimmed.empty() || trimmed[0] != '/')
     {
-        parsed.kind = RpCommandKind::IC;
+        parsed.kind = RpCommandKind::LocalChat;
         parsed.args = trimmed;
         return parsed;
     }
