@@ -429,4 +429,12 @@ void CObjectFactory::register_classes()
     ADD(CRadioactiveZone, CSE_ALifeAnomalousZone, make_clsid("ZS_RADIO"), "zone_radio_s");
     ADD(CNoGravityZone, CSE_ALifeAnomalousZone, make_clsid("ZS_NGRAV"), "zone_nograv_s");
     ADD(CSpaceRestrictor, CSE_ALifeSpaceRestrictor, make_clsid("SPC_RS_S"), "script_restr");
+    // CoC 1.4.22 scripted item classes used by [booster_script], ammo, explosives, PDA, and stashes
+    ADD(CFoodItem, CSE_ALifeItem, make_clsid("S_FOOD  "), "obj_food_s");
+    ADD(CWeaponAmmo, CSE_ALifeItemAmmo, make_clsid("S_M209  "), "wpn_ammo_m209_s");
+    ADD(CWeaponAmmo, CSE_ALifeItemAmmo, make_clsid("S_VOG25 "), "wpn_ammo_vog25_s");
+    ADD(CWeaponAmmo, CSE_ALifeItemAmmo, make_clsid("S_OG7B  "), "wpn_ammo_og7b_s");
+    ADD(CExplosiveItem, CSE_ALifeItemExplosive, make_clsid("S_EXPLO "), "obj_explosive_s");
+    ADD(CPda, CSE_ALifeItemPDA, make_clsid("S_PDA   "), "device_pda_s");
+    ADD(CInventoryBox, CSE_ALifeInventoryBox, make_clsid("S_INVBOX"), "inventory_box_s");
 }

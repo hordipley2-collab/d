@@ -8,10 +8,66 @@
 #include "xrServer_Objects_ALife_Items.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "xrNetServer/NET_Messages.h"
+#include "xrEngine/XR_IOConsole.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstdio>
+#include <initializer_list>
+
+namespace
+{
+xr_string RpFormatMsg(pcstr tmpl, std::initializer_list<std::pair<pcstr, pcstr>> vars)
+{
+    xr_string out = tmpl ? tmpl : "";
+    for (const auto& [k, v] : vars)
+    {
+        if (!k || !*k)
+            continue;
+        const size_t klen = xr_strlen(k);
+        pcstr val = v ? v : "";
+        size_t pos = 0;
+        while ((pos = out.find(k, pos)) != xr_string::npos)
+        {
+            out.replace(pos, klen, val);
+            pos += xr_strlen(val);
+        }
+    }
+    return out;
+}
+
+xr_string ToLowerCopy(pcstr s)
+{
+    xr_string out = s ? s : "";
+    for (char& ch : out)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return out;
+}
+
+bool MatchesShopCategory(const xr_string& section, const xr_string& cat)
+{
+    if (cat.empty() || cat == "all")
+        return true;
+    if (cat == "wpn" || cat == "weapon" || cat == "weapons")
+        return section.find("wpn_") == 0;
+    if (cat == "ammo")
+        return section.find("ammo_") == 0;
+    if (cat == "med" || cat == "meds")
+        return section.find("medkit") != xr_string::npos || section.find("bandage") != xr_string::npos ||
+            section.find("antirad") != xr_string::npos || section.find("drug_") == 0;
+    if (cat == "outfit" || cat == "armor")
+        return section.find("outfit") != xr_string::npos || section.find("helm_") == 0 ||
+            section.find("exo") != xr_string::npos;
+    if (cat == "food")
+        return section.find("bread") != xr_string::npos || section.find("kolbasa") != xr_string::npos ||
+            section.find("conserva") != xr_string::npos || section.find("vodka") != xr_string::npos ||
+            section.find("energy") != xr_string::npos || section.find("water") != xr_string::npos;
+    if (cat == "art" || cat == "artefact")
+        return section.find("af_") == 0;
+    return section.find(cat) != xr_string::npos;
+}
+} // namespace
 
 game_sv_Roleplay::game_sv_Roleplay()
 {
@@ -29,6 +85,7 @@ void game_sv_Roleplay::Create(shared_str& options)
     m_factions = RpLoadFactionsConfig();
     m_trader_items = RpLoadEconomyConfig();
     m_locations = RpLoadLocationsConfig();
+    m_messages = RpLoadMessagesConfig();
 
     string_path dbPath;
     FS.update_path(dbPath, "$app_data_root$", m_rp_cfg.db_file.c_str());
@@ -296,7 +353,7 @@ void game_sv_Roleplay::OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packe
                 if (it == m_last_safezone_msg_ms.end() || now - it->second >= 2000u)
                 {
                     m_last_safezone_msg_ms[hitterCl->ID.value()] = now;
-                    SendRpChat(hitterCl->ID, "[RP]", "Safe zone: PvP is disabled here.", 2);
+                    SendRpChat(hitterCl->ID, "[RP]", RpMsg("safe_zone_block", "Safe zone: PvP is disabled here."), 2);
                 }
             }
             return;
@@ -344,7 +401,8 @@ void game_sv_Roleplay::Update()
             {
                 it->second = inside;
                 SendRpChat(cl->ID, "[RP]",
-                    inside ? "Entered safe zone (PvP disabled)." : "Left safe zone (PvP enabled).", 2);
+                    inside ? RpMsg("safe_zone_enter", "Entered safe zone (PvP disabled).")
+                           : RpMsg("safe_zone_leave", "Left safe zone (PvP enabled)."), 2);
             }
         };
         m_server->ForEachClientDo(checker);
@@ -396,6 +454,58 @@ const RpLocationConfig* game_sv_Roleplay::FindLocation(pcstr levelName) const
         ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     const auto it = m_locations.find(key);
     return it == m_locations.end() ? nullptr : &it->second;
+}
+
+pcstr game_sv_Roleplay::RpMsg(pcstr key, pcstr fallback) const
+{
+    if (!key || !*key)
+        return fallback ? fallback : "";
+    const auto it = m_messages.find(xr_string(key));
+    return (it != m_messages.end() && !it->second.empty()) ? it->second.c_str() : (fallback ? fallback : "");
+}
+
+xr_string game_sv_Roleplay::FormatPlayerTag(const RpPlayerProfile& profile) const
+{
+    const RpFactionConfig* fc = FindFaction(profile.faction.c_str());
+    if (!fc)
+        return profile.callsign;
+    string256 out;
+    pcstr col = fc->chat_color.empty() ? "255,220,220,180" : fc->chat_color.c_str();
+    xr_sprintf(out, "%%c[%s]%s%%c[default] %s", col, fc->short_tag.c_str(), profile.callsign.c_str());
+    return out;
+}
+
+xr_string game_sv_Roleplay::ResolveLevelAlias(pcstr raw) const
+{
+    const xr_string key = ToLowerCopy(raw);
+    if (key == "cordon" || key == "escape") return "l01_escape";
+    if (key == "garbage" || key == "svalka") return "l02_garbage";
+    if (key == "agroprom") return "l03_agroprom";
+    if (key == "darkvalley") return "l04_darkvalley";
+    if (key == "bar" || key == "rostok_bar") return "l05_bar";
+    if (key == "rostok") return "l06_rostok";
+    if (key == "military" || key == "warehouses") return "l07_military";
+    if (key == "yantar") return "l08_yantar";
+    if (key == "deadcity") return "l09_deadcity";
+    if (key == "marsh" || key == "swamps") return "k00_marsh";
+    if (key == "darkscape") return "k01_darkscape";
+    if (key == "trucks") return "k02_trucks_cemetery";
+    return key;
+}
+
+bool game_sv_Roleplay::IsNearCurrentTrader(const xrClientData* cl, float& outDistM) const
+{
+    outDistM = 0.0f;
+    if (!m_rp_cfg.require_trader_proximity || m_rp_cfg.trader_radius_m <= 0.0f)
+        return true;
+    const RpLocationConfig* loc = FindLocation(Level().name().c_str() ? Level().name().c_str() : "");
+    if (!loc || !loc->has_trader_pos)
+        return true;
+    Fvector pos{};
+    if (!TryGetClientPos(cl, pos))
+        return false;
+    outDistM = pos.distance_to(loc->trader_pos);
+    return outDistM <= m_rp_cfg.trader_radius_m;
 }
 
 xrClientData* game_sv_Roleplay::FindClientByPlayerState(const game_PlayerState* ps_who) const
@@ -486,10 +596,15 @@ void game_sv_Roleplay::OnPlayerConnect(ClientID id_who)
     cl->ps->money_for_round = profile.money;
     signal_Syncronize();
 
-    string256 welcome;
-    xr_sprintf(welcome, "Welcome to %s! Faction: %s | Money: %d RU | /help for commands",
-        m_rp_cfg.server_name.c_str(), profile.faction.c_str(), profile.money);
-    SendRpChat(id_who, "[RP]", welcome, 2);
+    string16 moneyStr;
+    xr_sprintf(moneyStr, "%d", profile.money);
+    const RpFactionConfig* fc = FindFaction(profile.faction.c_str());
+    const xr_string welcome = RpFormatMsg(
+        RpMsg("welcome", "Welcome to {server}! Faction: {faction} | Money: {money} RU | /help | /faction"),
+        {{"{server}", m_rp_cfg.server_name.c_str()},
+         {"{faction}", fc ? fc->display_name.c_str() : profile.faction.c_str()},
+         {"{money}", moneyStr}});
+    SendRpChat(id_who, "[RP]", welcome.c_str(), 2);
 }
 
 void game_sv_Roleplay::SavePlayerProfile(xrClientData* cl, bool flushNow)
@@ -540,6 +655,7 @@ void game_sv_Roleplay::OnPlayerDisconnect(ClientID id_who, pstr Name, u16 GameID
         SavePlayerProfile(cl, true);
     m_active_profiles.erase(id_who.value());
     m_last_safezone_msg_ms.erase(id_who.value());
+    m_last_faction_change_ms.erase(id_who.value());
     m_last_safezone_state.erase(id_who.value());
     inherited::OnPlayerDisconnect(id_who, Name, GameID);
 }
@@ -646,8 +762,9 @@ void game_sv_Roleplay::BroadcastRpFaction(
     const xrClientData* sender, const RpPlayerProfile& senderProfile, pcstr text)
 {
     const RpFactionConfig* fc = FindFaction(senderProfile.faction.c_str());
-    string128 tag;
-    xr_sprintf(tag, "[RADIO]%s %s", fc ? fc->short_tag.c_str() : "", senderProfile.callsign.c_str());
+    string256 tag;
+    pcstr col = (fc && !fc->chat_color.empty()) ? fc->chat_color.c_str() : "255,140,210,140";
+    xr_sprintf(tag, "%%c[%s][RADIO]%s%%c[default] %s", col, fc ? fc->short_tag.c_str() : "", senderProfile.callsign.c_str());
 
     auto deliver = [&](IClient* client)
     {
@@ -707,8 +824,11 @@ void game_sv_Roleplay::HandlePlayerCommand(
     switch (cmd.kind)
     {
     case RpCommandKind::LocalChat:
-        BroadcastRpRadius(sender, profile.callsign.c_str(), cmd.args.c_str(), m_rp_cfg.ic_chat_radius_m, 0);
+    {
+        const xr_string tagged = FormatPlayerTag(profile);
+        BroadcastRpRadius(sender, tagged.c_str(), cmd.args.c_str(), m_rp_cfg.ic_chat_radius_m, 0);
         return;
+    }
 
     case RpCommandKind::Me:
         if (cmd.args.empty())
@@ -799,12 +919,151 @@ void game_sv_Roleplay::HandlePlayerCommand(
         return;
     }
 
+    case RpCommandKind::Faction:
+    {
+        if (cmd.args.empty())
+        {
+            xr_string list;
+            for (const auto& [fid, fcfg] : m_factions)
+            {
+                if (!list.empty())
+                    list += ", ";
+                list += fid;
+            }
+            const xr_string msg = RpFormatMsg(
+                RpMsg("faction_list", "Factions: {list} | Use: /faction <id>"),
+                {{"{list}", list.c_str()}});
+            SendRpChat(sender->ID, "[RP]", msg.c_str(), 2);
+            return;
+        }
+        const xr_string fid = ToLowerCopy(cmd.args.c_str());
+        const RpFactionConfig* fc = FindFaction(fid.c_str());
+        if (!fc)
+        {
+            SendRpChat(sender->ID, "[RP]", RpMsg("faction_unknown", "Unknown faction. Type /faction for list."), 2);
+            return;
+        }
+        const u32 now = Device.dwTimeGlobal;
+        const bool isAdmin = IsClientAdmin(sender);
+        auto cdIt = m_last_faction_change_ms.find(sender->ID.value());
+        if (!isAdmin && cdIt != m_last_faction_change_ms.end() && now - cdIt->second < 60000u)
+        {
+            string16 left;
+            xr_sprintf(left, "%u", (60000u - (now - cdIt->second) + 999u) / 1000u);
+            const xr_string msg = RpFormatMsg(
+                RpMsg("faction_cooldown", "Wait {sec}s before changing faction again."),
+                {{"{sec}", left}});
+            SendRpChat(sender->ID, "[RP]", msg.c_str(), 2);
+            return;
+        }
+        m_last_faction_change_ms[sender->ID.value()] = now;
+        profile.faction = fid;
+        if (CActor* actor = smart_cast<CActor*>(Level().Objects.net_Find(sender->ps->GameID)))
+        {
+            const RpLocationConfig* loc = FindLocation(Level().name().c_str() ? Level().name().c_str() : "");
+            if (loc)
+            {
+                const auto sit = loc->faction_spawns.find(fid);
+                if (sit != loc->faction_spawns.end())
+                {
+                    Fvector dst = sit->second;
+                    dst.x += ::Random.randF(-0.8f, 0.8f);
+                    dst.z += ::Random.randF(-0.8f, 0.8f);
+                    actor->MoveActor(dst, actor->Direction());
+                }
+            }
+        }
+        if (sender->owner)
+            SpawnWeaponsForActor(sender->owner, sender->ps);
+        SavePlayerProfile(sender, true);
+        const xr_string msg = RpFormatMsg(
+            RpMsg("faction_changed", "Faction set to {faction}. Starter kit issued."),
+            {{"{faction}", fc->display_name.c_str()}});
+        SendRpChat(sender->ID, "[RP]", msg.c_str(), 2);
+        return;
+    }
+
+    case RpCommandKind::Shop:
+    {
+        xr_string cat = "all";
+        s32 page = 1;
+        if (!cmd.args.empty())
+        {
+            string64 tok;
+            if (std::sscanf(cmd.args.c_str(), "%63s", tok) == 1)
+            {
+                if (std::isdigit(static_cast<unsigned char>(tok[0])))
+                    page = std::max(1, std::atoi(tok));
+                else
+                    cat = ToLowerCopy(tok);
+            }
+            string64 tok2;
+            if (std::sscanf(cmd.args.c_str(), "%*s %63s", tok2) == 1 && std::isdigit(static_cast<unsigned char>(tok2[0])))
+                page = std::max(1, std::atoi(tok2));
+        }
+        xr_vector<const RpTraderItem*> matches;
+        for (const auto& [k, item] : m_trader_items)
+        {
+            if (MatchesShopCategory(k, cat))
+                matches.push_back(&item);
+        }
+        if (matches.empty())
+        {
+            SendRpChat(sender->ID, "[TRADER]", RpMsg("shop_empty", "Nothing found. Categories: wpn, ammo, med, outfit, food, art"), 2);
+            return;
+        }
+        constexpr size_t perPage = 4;
+        const size_t totalPages = (matches.size() + perPage - 1) / perPage;
+        const size_t curPage = std::min(static_cast<size_t>(page), totalPages);
+        const size_t start = (curPage - 1) * perPage;
+        const size_t end = std::min(start + perPage, matches.size());
+        xr_sprintf(buf, "[%s] %u/%u | /buy <id> | /sell <id> | cat: wpn/ammo/med/outfit/food/art",
+            cat.c_str(), static_cast<u32>(curPage), static_cast<u32>(totalPages));
+        SendRpChat(sender->ID, "[TRADER]", buf, 2);
+        for (size_t i = start; i < end; ++i)
+        {
+            const RpTraderItem* it = matches[i];
+            xr_sprintf(buf, "%s: buy %d RU / sell %d RU", it->section.c_str(), it->buy_price, it->sell_price);
+            SendRpChat(sender->ID, "[TRADER]", buf, 2);
+        }
+        return;
+    }
+
+    case RpCommandKind::Roll:
+    {
+        s32 maxVal = 100;
+        if (!cmd.args.empty())
+            maxVal = std::clamp(std::atoi(cmd.args.c_str()), 2, 1000);
+        const s32 rolled = ::Random.randI(1, maxVal + 1);
+        string16 rStr, mStr;
+        xr_sprintf(rStr, "%d", rolled);
+        xr_sprintf(mStr, "%d", maxVal);
+        const xr_string msg = RpFormatMsg(
+            RpMsg("roll_msg", "{name} rolls {num}/{max}"),
+            {{"{name}", profile.callsign.c_str()}, {"{num}", rStr}, {"{max}", mStr}});
+        BroadcastRpRadius(sender, "[ROLL]", msg.c_str(), m_rp_cfg.me_do_radius_m, 2);
+        return;
+    }
+
+    case RpCommandKind::Try:
+    {
+        if (cmd.args.empty())
+            return;
+        const bool ok = (::Random.randI(0, 2) == 1);
+        pcstr res = ok ? RpMsg("try_yes", "[SUCCESS]") : RpMsg("try_no", "[FAIL]");
+        const xr_string msg = RpFormatMsg(
+            RpMsg("try_msg", "{name} tries: {action} -> {res}"),
+            {{"{name}", profile.callsign.c_str()}, {"{action}", cmd.args.c_str()}, {"{res}", res}});
+        BroadcastRpRadius(sender, "[TRY]", msg.c_str(), m_rp_cfg.me_do_radius_m, ok ? 1 : 2);
+        return;
+    }
+
     case RpCommandKind::Help:
         SendRpChat(sender->ID, "[RP]",
-            "Chat: IC | /me | /do | /ooc | /r | /fr || /who | /stats | /pos | /pay | /buy | /sell", 2);
+            RpMsg("help_player", "IC | /me | /do | /try | /roll | /ooc | /r | /fr | /faction | /shop | /buy | /sell | /pay | /who | /stats | /pos"), 2);
         if (IsClientAdmin(sender))
             SendRpChat(sender->ID, "[ADMIN]",
-                "Admin: /tp x y z | /goto | /bring | /give | /setmoney | /setfaction | /heal | /save", 1);
+                RpMsg("help_admin", "/tp x y z | /goto | /bring | /give | /kit | /travel <map> | /setmoney | /setfaction | /heal | /save"), 1);
         return;
 
     case RpCommandKind::Stats:
@@ -850,6 +1109,18 @@ void game_sv_Roleplay::HandlePlayerCommand(
 
     case RpCommandKind::Buy:
     {
+        float distM = 0.0f;
+        if (!IsNearCurrentTrader(sender, distM))
+        {
+            string32 dStr, rStr;
+            xr_sprintf(dStr, "%.0f", distM);
+            xr_sprintf(rStr, "%.0f", m_rp_cfg.trader_radius_m);
+            const xr_string msg = RpFormatMsg(
+                RpMsg("trader_far", "Too far from trader ({dist}m, max {max}m)."),
+                {{"{dist}", dStr}, {"{max}", rStr}});
+            SendRpChat(sender->ID, "[TRADER]", msg.c_str(), 2);
+            return;
+        }
         const auto it = m_trader_items.find(cmd.args);
         if (it == m_trader_items.end())
         {
@@ -878,6 +1149,18 @@ void game_sv_Roleplay::HandlePlayerCommand(
 
     case RpCommandKind::Sell:
     {
+        float distM = 0.0f;
+        if (!IsNearCurrentTrader(sender, distM))
+        {
+            string32 dStr, rStr;
+            xr_sprintf(dStr, "%.0f", distM);
+            xr_sprintf(rStr, "%.0f", m_rp_cfg.trader_radius_m);
+            const xr_string msg = RpFormatMsg(
+                RpMsg("trader_far", "Too far from trader ({dist}m, max {max}m)."),
+                {{"{dist}", dStr}, {"{max}", rStr}});
+            SendRpChat(sender->ID, "[TRADER]", msg.c_str(), 2);
+            return;
+        }
         const auto it = m_trader_items.find(cmd.args);
         if (it == m_trader_items.end())
         {
@@ -916,6 +1199,8 @@ void game_sv_Roleplay::HandlePlayerCommand(
     case RpCommandKind::AdminGoto:
     case RpCommandKind::AdminBring:
     case RpCommandKind::AdminGive:
+    case RpCommandKind::AdminKit:
+    case RpCommandKind::AdminTravel:
     case RpCommandKind::AdminSetMoney:
     case RpCommandKind::AdminSetFaction:
     case RpCommandKind::AdminHeal:
@@ -1029,6 +1314,45 @@ void game_sv_Roleplay::HandlePlayerCommand(
         SpawnSimpleItemForActor(target->ps->GameID, section);
         xr_sprintf(buf, "Gave %s to %s.", section, targetName);
         SendRpChat(sender->ID, "[ADMIN]", buf, 1);
+        return;
+    }
+
+    if (cmd.kind == RpCommandKind::AdminKit)
+    {
+        string128 targetName;
+        if (std::sscanf(cmd.args.c_str(), "%127s", targetName) != 1)
+        {
+            SendRpChat(sender->ID, "[ADMIN]", "Usage: /kit <callsign>", 1);
+            return;
+        }
+        xrClientData* target = FindClientByCallsign(targetName);
+        if (!target || !target->owner || !target->ps)
+        {
+            SendRpChat(sender->ID, "[ADMIN]", "Player not found.", 1);
+            return;
+        }
+        SpawnWeaponsForActor(target->owner, target->ps);
+        xr_sprintf(buf, "Issued starter kit to %s.", targetName);
+        SendRpChat(sender->ID, "[ADMIN]", buf, 1);
+        return;
+    }
+
+    if (cmd.kind == RpCommandKind::AdminTravel)
+    {
+        string128 rawMap;
+        if (std::sscanf(cmd.args.c_str(), "%127s", rawMap) != 1)
+        {
+            SendRpChat(sender->ID, "[ADMIN]", "Usage: /travel <cordon|garbage|bar|marsh|zaton|jupiter|pripyat|level>", 1);
+            return;
+        }
+        const xr_string targetLevel = ResolveLevelAlias(rawMap);
+        SaveAllProfiles(true);
+        xr_sprintf(buf, "Changing level to %s...", targetLevel.c_str());
+        BroadcastRpGlobal("[RP]", buf, 2);
+        string256 consoleCmd;
+        xr_sprintf(consoleCmd, "sv_changelevel %s 1.0", targetLevel.c_str());
+        if (Console)
+            Console->Execute(consoleCmd);
         return;
     }
 

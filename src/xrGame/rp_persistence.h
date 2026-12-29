@@ -30,6 +30,7 @@ struct RpFactionConfig
     xr_string id;
     xr_string display_name;
     xr_string short_tag;
+    xr_string chat_color;
     xr_string start_outfit;
     xr_string start_weapon;
     xr_string start_ammo_section;
@@ -79,6 +80,8 @@ struct RpServerConfig
     bool has_safe_zone_pos = false;
     Fvector safe_zone_pos{};
     float safe_zone_radius_m = 45.0f;
+    bool require_trader_proximity = false;
+    float trader_radius_m = 35.0f;
     xr_vector<xr_string> admin_uids;
 
     bool IsAdminUid(pcstr uid) const;
@@ -94,6 +97,10 @@ enum class RpCommandKind : u8
     FactionRadio,
     Pos,
     Who,
+    Faction,
+    Shop,
+    Roll,
+    Try,
     Help,
     Stats,
     Pay,
@@ -103,6 +110,8 @@ enum class RpCommandKind : u8
     AdminGoto,
     AdminBring,
     AdminGive,
+    AdminKit,
+    AdminTravel,
     AdminSetMoney,
     AdminSetFaction,
     AdminHeal,
@@ -148,4 +157,5 @@ RpServerConfig RpLoadServerConfig();
 xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig();
 xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig();
 xr_map<xr_string, RpLocationConfig> RpLoadLocationsConfig();
+xr_map<xr_string, xr_string> RpLoadMessagesConfig();
 bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius);

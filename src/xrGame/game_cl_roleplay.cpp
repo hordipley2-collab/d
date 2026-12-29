@@ -6,6 +6,7 @@
 #include "UIGameDM.h"
 #include "ui/UIActorMenu.h"
 #include "xrEngine/xr_level_controller.h"
+#include "xrEngine/XR_IOConsole.h"
 
 game_cl_Roleplay::game_cl_Roleplay()
 {
@@ -22,6 +23,13 @@ void game_cl_Roleplay::Init()
     m_bSkinSelected = TRUE;
     m_bSpectatorSelected = FALSE;
     m_bFirstRun = FALSE;
+    if (!GEnv.isDedicatedServer && Console)
+    {
+        if (!g_key_bindings[kCHAT].m_keyboard[0] && !g_key_bindings[kCHAT].m_keyboard[1])
+            Console->Execute("bind chat kT");
+        if (!g_key_bindings[kCHAT_TEAM].m_keyboard[0] && !g_key_bindings[kCHAT_TEAM].m_keyboard[1])
+            Console->Execute("bind chat_team kCOMMA");
+    }
     Msg("* [RP] Client initialized (open-world RP HUD active, /help for commands)");
     FlushLog();
 }

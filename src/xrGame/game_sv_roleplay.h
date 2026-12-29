@@ -12,9 +12,11 @@ protected:
     xr_map<xr_string, RpFactionConfig> m_factions;
     xr_map<xr_string, RpTraderItem> m_trader_items;
     xr_map<xr_string, RpLocationConfig> m_locations;
+    xr_map<xr_string, xr_string> m_messages;
     CRpIniStorage m_storage;
     xr_map<u32, RpPlayerProfile> m_active_profiles; // keyed by ClientID::value()
     xr_map<u32, u32> m_last_safezone_msg_ms;
+    xr_map<u32, u32> m_last_faction_change_ms;
     xr_map<u32, bool> m_last_safezone_state;
     u32 m_last_safezone_check_ms = 0;
     u32 m_last_autosave_ms = 0;
@@ -29,6 +31,10 @@ protected:
     const RpPlayerProfile* GetActiveProfile(ClientID id) const;
     const RpFactionConfig* FindFaction(pcstr factionId) const;
     const RpLocationConfig* FindLocation(pcstr levelName) const;
+    pcstr RpMsg(pcstr key, pcstr fallback) const;
+    xr_string FormatPlayerTag(const RpPlayerProfile& profile) const;
+    xr_string ResolveLevelAlias(pcstr raw) const;
+    bool IsNearCurrentTrader(const xrClientData* cl, float& outDistM) const;
     bool IsClientAdmin(const xrClientData* cl) const;
     xrClientData* FindClientByCallsign(pcstr callsign) const;
     xrClientData* FindClientByPlayerState(const game_PlayerState* ps_who) const;

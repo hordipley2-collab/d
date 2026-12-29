@@ -84,12 +84,13 @@ bool TryResolveConfigPath(pcstr relPath, string_path& outPath)
 
 void RegisterDefaultFactions(xr_map<xr_string, RpFactionConfig>& factions)
 {
-    auto add = [&](pcstr id, pcstr name, pcstr tag, pcstr outfit, pcstr weapon, pcstr ammo, u32 ammoCount)
+    auto add = [&](pcstr id, pcstr name, pcstr tag, pcstr color, pcstr outfit, pcstr weapon, pcstr ammo, u32 ammoCount)
     {
         RpFactionConfig fc;
         fc.id = id;
         fc.display_name = name;
         fc.short_tag = tag;
+        fc.chat_color = color;
         fc.start_outfit = outfit;
         fc.start_weapon = weapon;
         fc.start_ammo_section = ammo;
@@ -102,14 +103,14 @@ void RegisterDefaultFactions(xr_map<xr_string, RpFactionConfig>& factions)
         factions[fc.id] = fc;
     };
 
-    add("loner", "Loner", "[LN]", "stalker_outfit", "wpn_pm", "ammo_9x18_fmj", 48);
-    add("bandit", "Bandit", "[BN]", "novice_outfit", "wpn_pm", "ammo_9x18_fmj", 48);
-    add("duty", "Duty", "[DT]", "dolg_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
-    add("freedom", "Freedom", "[FR]", "svoboda_light_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
-    add("ecolog", "Ecologist", "[EC]", "scientific_outfit", "wpn_pb", "ammo_9x18_fmj", 32);
-    add("military", "Military", "[ML]", "specops_outfit", "wpn_ak74", "ammo_5.45x39_fmj", 60);
-    add("mercenary", "Mercenary", "[MC]", "stalker_outfit", "wpn_mp5", "ammo_9x19_fmj", 60);
-    add("clearsky", "Clear Sky", "[CS]", "cs_light_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
+    add("loner", "Loner", "[LN]", "255,220,220,180", "stalker_outfit", "wpn_pm", "ammo_9x18_fmj", 48);
+    add("bandit", "Bandit", "[BN]", "255,190,145,95", "novice_outfit", "wpn_pm", "ammo_9x18_fmj", 48);
+    add("duty", "Duty", "[DT]", "255,230,90,90", "dolg_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
+    add("freedom", "Freedom", "[FR]", "255,110,215,120", "svoboda_light_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
+    add("ecolog", "Ecologist", "[EC]", "255,100,205,245", "scientific_outfit", "wpn_pb", "ammo_9x18_fmj", 32);
+    add("military", "Military", "[ML]", "255,160,195,130", "specops_outfit", "wpn_ak74", "ammo_5.45x39_fmj", 60);
+    add("mercenary", "Mercenary", "[MC]", "255,120,155,230", "stalker_outfit", "wpn_mp5", "ammo_9x19_fmj", 60);
+    add("clearsky", "Clear Sky", "[CS]", "255,110,215,225", "cs_light_outfit", "wpn_ak74u", "ammo_5.45x39_fmj", 60);
 }
 } // namespace
 
@@ -164,6 +165,10 @@ RpParsedCommand RpParseChatCommand(pcstr rawText)
     else if (verb == "fr") parsed.kind = RpCommandKind::FactionRadio;
     else if (verb == "pos") parsed.kind = RpCommandKind::Pos;
     else if (verb == "who" || verb == "players") parsed.kind = RpCommandKind::Who;
+    else if (verb == "faction" || verb == "join") parsed.kind = RpCommandKind::Faction;
+    else if (verb == "shop" || verb == "catalog" || verb == "price") parsed.kind = RpCommandKind::Shop;
+    else if (verb == "roll") parsed.kind = RpCommandKind::Roll;
+    else if (verb == "try") parsed.kind = RpCommandKind::Try;
     else if (verb == "help") parsed.kind = RpCommandKind::Help;
     else if (verb == "stats" || verb == "profile") parsed.kind = RpCommandKind::Stats;
     else if (verb == "pay") parsed.kind = RpCommandKind::Pay;
@@ -173,6 +178,8 @@ RpParsedCommand RpParseChatCommand(pcstr rawText)
     else if (verb == "goto") parsed.kind = RpCommandKind::AdminGoto;
     else if (verb == "bring") parsed.kind = RpCommandKind::AdminBring;
     else if (verb == "give") parsed.kind = RpCommandKind::AdminGive;
+    else if (verb == "kit") parsed.kind = RpCommandKind::AdminKit;
+    else if (verb == "travel" || verb == "map") parsed.kind = RpCommandKind::AdminTravel;
     else if (verb == "setmoney") parsed.kind = RpCommandKind::AdminSetMoney;
     else if (verb == "setfaction") parsed.kind = RpCommandKind::AdminSetFaction;
     else if (verb == "heal") parsed.kind = RpCommandKind::AdminHeal;
@@ -292,6 +299,8 @@ RpServerConfig RpLoadServerConfig()
             std::max(1, READ_IF_EXISTS(&ini, r_s32, "rp_server", "respawn_delay_s", static_cast<s32>(cfg.respawn_delay_s))));
         cfg.safe_zone_enabled = !!READ_IF_EXISTS(&ini, r_bool, "rp_server", "safe_zone_enabled", cfg.safe_zone_enabled);
         cfg.safe_zone_radius_m = READ_IF_EXISTS(&ini, r_float, "rp_server", "safe_zone_radius_m", cfg.safe_zone_radius_m);
+        cfg.require_trader_proximity = !!READ_IF_EXISTS(&ini, r_bool, "rp_server", "require_trader_proximity", cfg.require_trader_proximity);
+        cfg.trader_radius_m = READ_IF_EXISTS(&ini, r_float, "rp_server", "trader_radius_m", cfg.trader_radius_m);
         if (ini.line_exist("rp_server", "spawn_pos"))
             cfg.has_spawn_pos = TryParseVec3(SafeReadStr(ini, "rp_server", "spawn_pos", "").c_str(), cfg.spawn_pos);
         if (ini.line_exist("rp_server", "safe_zone_pos"))
@@ -333,6 +342,25 @@ xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig()
         fc.id = id;
         fc.display_name = SafeReadStr(ini, sect, "display_name", id.c_str());
         fc.short_tag = SafeReadStr(ini, sect, "short_tag", "[?]");
+        if (ini.line_exist(sect, "chat_color"))
+        {
+            const auto rgb = SplitComma(ini.r_string(sect, "chat_color"));
+            if (rgb.size() == 3)
+            {
+                string64 cbuf;
+                xr_sprintf(cbuf, "255,%d,%d,%d",
+                    std::clamp(std::atoi(rgb[0].c_str()), 0, 255),
+                    std::clamp(std::atoi(rgb[1].c_str()), 0, 255),
+                    std::clamp(std::atoi(rgb[2].c_str()), 0, 255));
+                fc.chat_color = cbuf;
+            }
+            else if (rgb.size() == 4)
+            {
+                fc.chat_color = SafeReadStr(ini, sect, "chat_color", "255,220,220,180");
+            }
+        }
+        if (fc.chat_color.empty())
+            fc.chat_color = "255,220,220,180";
         fc.start_outfit = SafeReadStr(ini, sect, "start_outfit", "");
         fc.start_weapon = SafeReadStr(ini, sect, "start_weapon", "");
 
@@ -438,6 +466,26 @@ xr_map<xr_string, RpLocationConfig> RpLoadLocationsConfig()
         locations[loc.level_name] = loc;
     }
     return locations;
+}
+
+xr_map<xr_string, xr_string> RpLoadMessagesConfig()
+{
+    xr_map<xr_string, xr_string> messages;
+    string_path path;
+    if (!TryResolveConfigPath("rp\\rp_messages.ltx", path))
+        return messages;
+
+    CInifile ini(path, TRUE, TRUE, FALSE);
+    if (!ini.section_exist("rp_messages"))
+        return messages;
+
+    const CInifile::Sect& sect = ini.r_section("rp_messages");
+    for (const auto& kv : sect.Data)
+    {
+        if (kv.first.c_str() && kv.second.c_str())
+            messages[kv.first.c_str()] = kv.second.c_str();
+    }
+    return messages;
 }
 
 bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius)
