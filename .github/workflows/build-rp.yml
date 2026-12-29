@@ -41,7 +41,7 @@ jobs:
 
       - name: Upload MSBuild log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: msbuild-log-${{ github.run_number }}
           path: msbuild.log
@@ -51,7 +51,7 @@ jobs:
         run: misc\windows\xr_pack_build.cmd "Release" "x64"
 
       - name: Upload OpenXRay RP artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: OpenXRay-RP-Release-x64-${{ github.run_number }}
           path: res/OpenXRay.*.7z
