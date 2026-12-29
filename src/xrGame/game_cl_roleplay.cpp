@@ -23,10 +23,28 @@ void game_cl_Roleplay::Init()
     m_bSpectatorSelected = FALSE;
     m_bFirstRun = FALSE;
     Msg("* [RP] Client initialized (open-world RP HUD active, /help for commands)");
+    FlushLog();
+}
+
+void game_cl_Roleplay::OnConnected()
+{
+    Msg("* [RP-CL] OnConnected enter");
+    FlushLog();
+    inherited::OnConnected();
+    Msg("* [RP-CL] OnConnected exit (ui=%p, local_player=%p)", CurrentGameUI(), local_player);
+    FlushLog();
 }
 
 void game_cl_Roleplay::shedule_Update(u32 dt)
 {
+    static u32 s_traceFrames = 0;
+    const bool trace = (s_traceFrames < 3);
+    if (trace)
+    {
+        Msg("* [RP-CL] shedule_Update #%u enter (dt=%u, local=%p, ui=%p)",
+            s_traceFrames, dt, local_player, CurrentGameUI());
+        FlushLog();
+    }
     // Skip game_cl_Deathmatch::shedule_Update so no DM timers, warm-up, fraglimit,
     // spectator prompts, or skin-select popups are displayed.
     game_cl_mp::shedule_Update(dt);
@@ -43,6 +61,12 @@ void game_cl_Roleplay::shedule_Update(u32 dt)
             xr_sprintf(moneyBuf, "%d RU", local_player->money_for_round);
             ui->ChangeTotalMoneyIndicator(moneyBuf);
         }
+    }
+    if (trace)
+    {
+        Msg("* [RP-CL] shedule_Update #%u exit", s_traceFrames);
+        FlushLog();
+        ++s_traceFrames;
     }
 }
 

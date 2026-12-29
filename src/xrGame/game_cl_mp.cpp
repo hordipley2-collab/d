@@ -212,8 +212,19 @@ bool game_cl_mp::OnKeyboardPress(int key)
         case kCHAT:
         case kCHAT_TEAM:
         {
+            if (!m_game_ui_custom || !m_game_ui_custom->m_pMessagesWnd)
+            {
+                Msg("~ [RP-CHAT] Cannot open chat: messages window is null");
+                return true;
+            }
             CUIChatWnd* pChatWnd = m_game_ui_custom->m_pMessagesWnd->GetChatWnd();
-            R_ASSERT(!pChatWnd->IsShown());
+            if (!pChatWnd)
+            {
+                Msg("~ [RP-CHAT] Cannot open chat: chat window is null");
+                return true;
+            }
+            if (pChatWnd->IsShown())
+                return true;
             string512 prefix;
             xr_sprintf(
                 prefix, "%s> ", StringTable().translate((kCHAT_TEAM == key) ? "st_mp_say_to_team" : "st_mp_say_to_all").c_str());

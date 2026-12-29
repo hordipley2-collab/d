@@ -224,7 +224,12 @@ void game_sv_Roleplay::OnPlayerConnectFinished(ClientID id_who)
     cl->ps->setFlag(GAME_PLAYER_FLAG_READY);
 
     // Spawn straight into the open world as a live stalker (no DM skin/spectator gate).
+    Msg("* [RP-SV] OnPlayerConnectFinished enter: %s (id=%u)",
+        cl->ps->getName() ? cl->ps->getName() : "?", id_who.value());
+    FlushLog();
     SpawnPlayer(id_who, "mp_actor");
+    Msg("* [RP-SV] SpawnPlayer done (owner=%p)", cl->owner);
+    FlushLog();
     if (cl->owner)
     {
         if (RpPlayerProfile* p = GetActiveProfile(id_who); !p || !p->starter_given)
@@ -253,6 +258,11 @@ bool game_sv_Roleplay::IsInsideSafeZone(const Fvector& pos) const
 
 void game_sv_Roleplay::OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packet& P)
 {
+    if (id_hitter == id_hitted)
+    {
+        inherited::OnPlayerHitPlayer(id_hitter, id_hitted, P);
+        return;
+    }
     CSE_Abstract* e_hitter = get_entity_from_eid(id_hitter);
     CSE_Abstract* e_hitted = get_entity_from_eid(id_hitted);
     if (e_hitter && e_hitted && smart_cast<CSE_ALifeCreatureActor*>(e_hitted))

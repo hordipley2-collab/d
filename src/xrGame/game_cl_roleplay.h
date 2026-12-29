@@ -19,6 +19,7 @@ public:
     ~game_cl_Roleplay() override = default;
 
     void Init() override;
+    void OnConnected() override;
     void LoadSndMessages() override {}
     void OnRender() override {}
     bool IsEnemy(game_PlayerState*) override { return false; }
