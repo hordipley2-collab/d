@@ -10,6 +10,8 @@ IGame_ObjectPool::~IGame_ObjectPool(void) { R_ASSERT(m_PrefetchObjects.empty());
 void IGame_ObjectPool::prefetch()
 {
     R_ASSERT(m_PrefetchObjects.empty());
+    if (GEnv.isDedicatedServer)
+        return;
 
     int p_count = 0;
     GEnv.Render->model_Logging(false);

@@ -349,12 +349,18 @@ void CRender::LoadSectors(IReader* fs)
 
             // Search for default sector - assume "default" or "outdoor" sector is the largest one
             // XXX: hack: need to know real outdoor sector
-            auto* V = static_cast<dxRender_Visual*>(RImplementation.getVisual(sector_data.root_id));
-            float vol = V->vis.box.getvolume();
-            if (vol > largest_sector_vol)
+            if (!GEnv.isDedicatedServer)
             {
-                largest_sector_vol = vol;
-                largest_sector_id = static_cast<IRender_Sector::sector_id_t>(i);
+                auto* V = static_cast<dxRender_Visual*>(RImplementation.getVisual(sector_data.root_id));
+                if (V)
+                {
+                    float vol = V->vis.box.getvolume();
+                    if (vol > largest_sector_vol)
+                    {
+                        largest_sector_vol = vol;
+                        largest_sector_id = static_cast<IRender_Sector::sector_id_t>(i);
+                    }
+                }
             }
         }
         P->close();
