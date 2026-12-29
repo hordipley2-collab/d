@@ -662,7 +662,9 @@ void CUIMainIngameWnd::UpdateMotionIcon(const CActor* actor)
     }
     else
     {
-        float luminocity = smart_cast<CGameObject*>(Level().CurrentEntity())->ROS()->get_luminocity();
+        CGameObject* curObj = smart_cast<CGameObject*>(Level().CurrentEntity());
+        auto* ros = curObj ? curObj->ROS() : nullptr;
+        float luminocity = ros ? ros->get_luminocity() : 0.f;
         float power = log(luminocity > .001f ? luminocity : .001f) * (1.f /*luminocity_factor*/);
         luminocity = exp(power);
 
