@@ -362,7 +362,7 @@ void CRender::create()
     o.sunstatic = ps_r2_sun_static;
     o.advancedpp = ps_r2_advanced_pp;
 #if defined(USE_DX11)
-    o.volumetricfog = ps_r2_ls_flags.test(R3FLAG_VOLUMETRIC_SMOKE);
+    o.volumetricfog = !GEnv.isDedicatedServer && ps_r2_ls_flags.test(R3FLAG_VOLUMETRIC_SMOKE);
 #elif defined(USE_OGL)
     // TODO: OGL: temporary disabled, need to fix it
     o.volumetricfog = false;
@@ -517,9 +517,12 @@ void CRender::create()
 
     //	TODO: OGL: Implement FluidManager.
 #if defined(USE_DX11)
-    FluidManager.Initialize(70, 70, 70);
-    //	FluidManager.Initialize( 100, 100, 100 );
-    FluidManager.SetScreenSize(Device.dwWidth, Device.dwHeight);
+    if (!GEnv.isDedicatedServer)
+    {
+        FluidManager.Initialize(70, 70, 70);
+        //	FluidManager.Initialize( 100, 100, 100 );
+        FluidManager.SetScreenSize(Device.dwWidth, Device.dwHeight);
+    }
 #endif
 }
 

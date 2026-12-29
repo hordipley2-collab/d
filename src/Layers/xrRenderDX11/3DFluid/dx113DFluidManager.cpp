@@ -65,7 +65,7 @@ dx113DFluidManager::~dx113DFluidManager() { Destroy(); }
 void dx113DFluidManager::Initialize(int width, int height, int depth)
 {
     // if (strstr(Core.Params,"-no_volumetric_fog"))
-    if (!RImplementation.o.volumetricfog)
+    if (GEnv.isDedicatedServer || !RImplementation.o.volumetricfog)
         return;
 
     Destroy();

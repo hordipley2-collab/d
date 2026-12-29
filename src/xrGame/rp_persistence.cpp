@@ -163,12 +163,15 @@ RpParsedCommand RpParseChatCommand(pcstr rawText)
     else if (verb == "r" || verb == "radio") parsed.kind = RpCommandKind::Radio;
     else if (verb == "fr") parsed.kind = RpCommandKind::FactionRadio;
     else if (verb == "pos") parsed.kind = RpCommandKind::Pos;
+    else if (verb == "who" || verb == "players") parsed.kind = RpCommandKind::Who;
     else if (verb == "help") parsed.kind = RpCommandKind::Help;
     else if (verb == "stats" || verb == "profile") parsed.kind = RpCommandKind::Stats;
     else if (verb == "pay") parsed.kind = RpCommandKind::Pay;
     else if (verb == "buy") parsed.kind = RpCommandKind::Buy;
     else if (verb == "sell") parsed.kind = RpCommandKind::Sell;
     else if (verb == "tp") parsed.kind = RpCommandKind::AdminTeleport;
+    else if (verb == "goto") parsed.kind = RpCommandKind::AdminGoto;
+    else if (verb == "bring") parsed.kind = RpCommandKind::AdminBring;
     else if (verb == "give") parsed.kind = RpCommandKind::AdminGive;
     else if (verb == "setmoney") parsed.kind = RpCommandKind::AdminSetMoney;
     else if (verb == "setfaction") parsed.kind = RpCommandKind::AdminSetFaction;

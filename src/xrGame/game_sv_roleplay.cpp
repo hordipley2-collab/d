@@ -278,7 +278,15 @@ void game_sv_Roleplay::OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packe
             HitS.power = 0.0f;
             HitS.Write_Packet(P);
             if (xrClientData* hitterCl = static_cast<xrClientData*>(get_client(id_hitter)))
-                SendRpChat(hitterCl->ID, "[RP]", "Safe zone: PvP is disabled here.", 2);
+            {
+                const u32 now = Device.dwTimeGlobal;
+                auto it = m_last_safezone_msg_ms.find(hitterCl->ID.value());
+                if (it == m_last_safezone_msg_ms.end() || now - it->second >= 2000u)
+                {
+                    m_last_safezone_msg_ms[hitterCl->ID.value()] = now;
+                    SendRpChat(hitterCl->ID, "[RP]", "Safe zone: PvP is disabled here.", 2);
+                }
+            }
             return;
         }
     }
@@ -300,6 +308,33 @@ void game_sv_Roleplay::Update()
     inherited::Update();
 
     const u32 now = Device.dwTimeGlobal;
+    if (m_rp_cfg.safe_zone_enabled && m_rp_cfg.has_safe_zone_pos && now - m_last_safezone_check_ms >= 500u)
+    {
+        m_last_safezone_check_ms = now;
+        auto checker = [this](IClient* client)
+        {
+            xrClientData* cl = static_cast<xrClientData*>(client);
+            if (!cl || !cl->net_Ready || !cl->ps)
+                return;
+            Fvector pos{};
+            if (!TryGetClientPos(cl, pos))
+                return;
+            const bool inside = IsInsideSafeZone(pos);
+            auto it = m_last_safezone_state.find(cl->ID.value());
+            if (it == m_last_safezone_state.end())
+            {
+                m_last_safezone_state[cl->ID.value()] = inside;
+                return;
+            }
+            if (it->second != inside)
+            {
+                it->second = inside;
+                SendRpChat(cl->ID, "[RP]",
+                    inside ? "Entered safe zone (PvP disabled)." : "Left safe zone (PvP enabled).", 2);
+            }
+        };
+        m_server->ForEachClientDo(checker);
+    }
     if (now - m_last_autosave_ms >= m_rp_cfg.autosave_interval_s * 1000u)
     {
         SaveAllProfiles(true);
@@ -459,7 +494,10 @@ void game_sv_Roleplay::SavePlayerProfile(xrClientData* cl, bool flushNow)
         p->has_pos = true;
     }
     if (CActor* actor = smart_cast<CActor*>(Level().Objects.net_Find(cl->ps->GameID)))
-        p->health = actor->GetfHealth();
+    {
+        const float hp = actor->GetfHealth();
+        p->health = (hp > 0.0f) ? hp : 1.0f;
+    }
     p->level_name = Level().name().c_str() ? Level().name().c_str() : "";
 
     m_storage.UpsertProfile(*p);
@@ -483,6 +521,8 @@ void game_sv_Roleplay::OnPlayerDisconnect(ClientID id_who, pstr Name, u16 GameID
     if (xrClientData* cl = m_server->ID_to_client(id_who))
         SavePlayerProfile(cl, true);
     m_active_profiles.erase(id_who.value());
+    m_last_safezone_msg_ms.erase(id_who.value());
+    m_last_safezone_state.erase(id_who.value());
     inherited::OnPlayerDisconnect(id_who, Name, GameID);
 }
 
@@ -715,12 +755,36 @@ void game_sv_Roleplay::HandlePlayerCommand(
         return;
     }
 
+    case RpCommandKind::Who:
+    {
+        xr_string line = "Online:";
+        u32 cnt = 0;
+        auto lister = [&](IClient* client)
+        {
+            xrClientData* cl = static_cast<xrClientData*>(client);
+            if (!cl || !cl->ps)
+                return;
+            const RpPlayerProfile* prof = GetActiveProfile(cl->ID);
+            const RpFactionConfig* fc = prof ? FindFaction(prof->faction.c_str()) : nullptr;
+            string128 item;
+            xr_sprintf(item, " %s%s", fc ? fc->short_tag.c_str() : "",
+                cl->ps->getName() ? cl->ps->getName() : "?");
+            if (line.size() + xr_strlen(item) < 220)
+                line += item;
+            ++cnt;
+        };
+        m_server->ForEachClientDo(lister);
+        xr_sprintf(buf, "%s (%u)", line.c_str(), cnt);
+        SendRpChat(sender->ID, "[RP]", buf, 2);
+        return;
+    }
+
     case RpCommandKind::Help:
         SendRpChat(sender->ID, "[RP]",
-            "Chat: IC | /me | /do | /ooc | /r (all) | /fr (faction) || /stats | /pos | /pay | /buy | /sell", 2);
+            "Chat: IC | /me | /do | /ooc | /r | /fr || /who | /stats | /pos | /pay | /buy | /sell", 2);
         if (IsClientAdmin(sender))
             SendRpChat(sender->ID, "[ADMIN]",
-                "Admin: /tp x y z | /give <name> <sect> | /setmoney <name> <sum> | /setfaction <name> <id> | /heal <name> | /save", 1);
+                "Admin: /tp x y z | /goto | /bring | /give | /setmoney | /setfaction | /heal | /save", 1);
         return;
 
     case RpCommandKind::Stats:
@@ -829,6 +893,8 @@ void game_sv_Roleplay::HandlePlayerCommand(
     }
 
     case RpCommandKind::AdminTeleport:
+    case RpCommandKind::AdminGoto:
+    case RpCommandKind::AdminBring:
     case RpCommandKind::AdminGive:
     case RpCommandKind::AdminSetMoney:
     case RpCommandKind::AdminSetFaction:
@@ -866,6 +932,56 @@ void game_sv_Roleplay::HandlePlayerCommand(
         {
             actor->MoveActor(pos, actor->Direction());
             xr_sprintf(buf, "Teleported to %.1f %.1f %.1f", pos.x, pos.y, pos.z);
+            SendRpChat(sender->ID, "[ADMIN]", buf, 1);
+        }
+        return;
+    }
+
+    if (cmd.kind == RpCommandKind::AdminGoto)
+    {
+        string128 targetName;
+        if (std::sscanf(cmd.args.c_str(), "%127s", targetName) != 1)
+        {
+            SendRpChat(sender->ID, "[ADMIN]", "Usage: /goto <callsign>", 1);
+            return;
+        }
+        xrClientData* target = FindClientByCallsign(targetName);
+        Fvector pos{};
+        if (!target || !TryGetClientPos(target, pos))
+        {
+            SendRpChat(sender->ID, "[ADMIN]", "Player not found.", 1);
+            return;
+        }
+        if (CActor* actor = smart_cast<CActor*>(Level().Objects.net_Find(sender->ps->GameID)))
+        {
+            pos.x += 1.2f;
+            actor->MoveActor(pos, actor->Direction());
+            xr_sprintf(buf, "Teleported to %s.", targetName);
+            SendRpChat(sender->ID, "[ADMIN]", buf, 1);
+        }
+        return;
+    }
+
+    if (cmd.kind == RpCommandKind::AdminBring)
+    {
+        string128 targetName;
+        if (std::sscanf(cmd.args.c_str(), "%127s", targetName) != 1)
+        {
+            SendRpChat(sender->ID, "[ADMIN]", "Usage: /bring <callsign>", 1);
+            return;
+        }
+        xrClientData* target = FindClientByCallsign(targetName);
+        Fvector pos{};
+        if (!target || !target->ps || !TryGetClientPos(sender, pos))
+        {
+            SendRpChat(sender->ID, "[ADMIN]", "Player not found.", 1);
+            return;
+        }
+        if (CActor* actor = smart_cast<CActor*>(Level().Objects.net_Find(target->ps->GameID)))
+        {
+            pos.x += 1.2f;
+            actor->MoveActor(pos, actor->Direction());
+            xr_sprintf(buf, "Brought %s to you.", targetName);
             SendRpChat(sender->ID, "[ADMIN]", buf, 1);
         }
         return;

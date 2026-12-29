@@ -14,6 +14,9 @@ protected:
     xr_map<xr_string, RpLocationConfig> m_locations;
     CRpIniStorage m_storage;
     xr_map<u32, RpPlayerProfile> m_active_profiles; // keyed by ClientID::value()
+    xr_map<u32, u32> m_last_safezone_msg_ms;
+    xr_map<u32, bool> m_last_safezone_state;
+    u32 m_last_safezone_check_ms = 0;
     u32 m_last_autosave_ms = 0;
 
     bool checkForTimeLimit() override { return false; }
@@ -58,6 +61,7 @@ public:
     void OnPlayerConnectFinished(ClientID id_who) override;
     void OnPlayerDisconnect(ClientID id_who, pstr Name, u16 GameID) override;
     void OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packet& P) override;
+    void OnGiveBonus(KILL_RES, game_PlayerState*, game_PlayerState*, KILL_TYPE, SPECIAL_KILL_TYPE, CSE_Abstract*) override {}
     void Money_SetStart(ClientID id_who) override;
     void SpawnWeaponsForActor(CSE_Abstract* pE, game_PlayerState* ps) override;
     BOOL CanHaveFriendlyFire() override { return TRUE; }
