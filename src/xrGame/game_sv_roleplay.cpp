@@ -218,6 +218,18 @@ void game_sv_Roleplay::OnPlayerConnectFinished(ClientID id_who)
     if (!cl || !cl->ps)
         return;
 
+    if (GEnv.isDedicatedServer && cl == m_server->GetServerClient())
+    {
+        cl->ps->team = 0;
+        cl->ps->setFlag(GAME_PLAYER_FLAG_SKIP);
+        cl->ps->setFlag(GAME_PLAYER_FLAG_SPECTATOR);
+        cl->ps->setFlag(GAME_PLAYER_FLAG_READY);
+        cl->net_Ready = TRUE;
+        Msg("* [RP-SV] Dedicated server client ready (no actor spawned)");
+        FlushLog();
+        return;
+    }
+
     cl->ps->team = 0;
     cl->ps->skin = 0;
     cl->ps->resetFlag(GAME_PLAYER_FLAG_SPECTATOR);
@@ -315,6 +327,8 @@ void game_sv_Roleplay::Update()
         {
             xrClientData* cl = static_cast<xrClientData*>(client);
             if (!cl || !cl->net_Ready || !cl->ps)
+                return;
+            if (GEnv.isDedicatedServer && cl == m_server->GetServerClient())
                 return;
             Fvector pos{};
             if (!TryGetClientPos(cl, pos))
@@ -447,6 +461,8 @@ void game_sv_Roleplay::OnPlayerConnect(ClientID id_who)
     xrClientData* cl = m_server->ID_to_client(id_who);
     if (!cl || !cl->ps)
         return;
+    if (GEnv.isDedicatedServer && cl == m_server->GetServerClient())
+        return;
 
     const xr_string uid = GetPlayerUid(cl);
     RpPlayerProfile profile;
@@ -479,6 +495,8 @@ void game_sv_Roleplay::OnPlayerConnect(ClientID id_who)
 void game_sv_Roleplay::SavePlayerProfile(xrClientData* cl, bool flushNow)
 {
     if (!cl || !cl->ps)
+        return;
+    if (GEnv.isDedicatedServer && cl == m_server->GetServerClient())
         return;
     RpPlayerProfile* p = GetActiveProfile(cl->ID);
     if (!p)
@@ -763,6 +781,8 @@ void game_sv_Roleplay::HandlePlayerCommand(
         {
             xrClientData* cl = static_cast<xrClientData*>(client);
             if (!cl || !cl->ps)
+                return;
+            if (GEnv.isDedicatedServer && cl == m_server->GetServerClient())
                 return;
             const RpPlayerProfile* prof = GetActiveProfile(cl->ID);
             const RpFactionConfig* fc = prof ? FindFaction(prof->faction.c_str()) : nullptr;
