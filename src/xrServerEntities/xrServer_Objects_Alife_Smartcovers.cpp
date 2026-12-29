@@ -30,6 +30,9 @@ BOOL is_combat_cover(shared_str const& table_id)
     xr_strcpy(temp, "smart_covers.descriptions.");
     xr_strcat(temp, table_id.c_str());
 
+    if (!GEnv.ScriptEngine)
+        return (FALSE);
+
     luabind::object table, value;
     bool result = GEnv.ScriptEngine->function_object(temp, table, LUA_TTABLE);
 
@@ -190,6 +193,9 @@ void CSE_SmartCover::check_enterable_loopholes(shared_str const& description)
     xr_strcat(temp, m_description.c_str());
     xr_strcat(temp, ".transitions");
 
+    if (!GEnv.ScriptEngine)
+        return;
+
     luabind::object transitions;
     bool result = GEnv.ScriptEngine->function_object(temp, transitions, LUA_TTABLE);
     VERIFY2(result, make_string("bad or missing transitions table in smart_cover [%s]", temp));
@@ -335,6 +341,9 @@ void CSE_SmartCover::load_draw_data()
     xr_strcat(temp, ".loopholes");
 
     m_draw_data.clear();
+
+    if (!GEnv.ScriptEngine)
+        return;
 
     luabind::object loopholes;
     bool result = GEnv.ScriptEngine->function_object(temp, loopholes, LUA_TTABLE);

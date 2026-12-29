@@ -677,11 +677,14 @@ void CActor::Hit(SHit* pHDS)
             tLuaHit.m_tHitType = HDS.hit_type;
             tLuaHit.m_tpDraftsman = smart_cast<const CGameObject*>(HDS.who)->lua_game_object();
 
-            luabind::functor<bool> funct;
-            if (GEnv.ScriptEngine->functor("_G.CActor__BeforeHitCallback", funct))
+            if (GEnv.ScriptEngine)
             {
-                if (!funct(smart_cast<CGameObject*>(this->lua_game_object()), &tLuaHit, HDS.boneID))
-                    return;
+                luabind::functor<bool> funct;
+                if (GEnv.ScriptEngine->functor("_G.CActor__BeforeHitCallback", funct))
+                {
+                    if (!funct(smart_cast<CGameObject*>(this->lua_game_object()), &tLuaHit, HDS.boneID))
+                        return;
+                }
             }
 
             HDS.power = tLuaHit.m_fPower;

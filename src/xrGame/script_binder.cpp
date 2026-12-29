@@ -62,6 +62,9 @@ void CScriptBinder::reload(LPCSTR section)
     if (!pSettings->line_exist(section, "script_binding"))
         return;
 
+    if (!GEnv.ScriptEngine)
+        return;
+
     luabind::functor<void> lua_function;
     if (!GEnv.ScriptEngine->functor(pSettings->r_string(section, "script_binding"), lua_function))
     {
