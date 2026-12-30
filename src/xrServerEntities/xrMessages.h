@@ -219,6 +219,8 @@ enum EGameMessages : u32
     GAME_EVENT_RECEIVE_SERVER_LOGO,
     GAME_EVENT_CREATE_PLAYER_STATE,
     GAME_EVENT_PLAYERS_INFO_REPLY,
+    GAME_EVENT_RP_ACTION,
+    GAME_EVENT_RP_SYNC,
 
     //-----------------------------------------
     GAME_EVENT_SCRIPT_BEGINS_FROM, // don't add messages after this

@@ -18,7 +18,9 @@ protected:
     xr_map<u32, u32> m_last_safezone_msg_ms;
     xr_map<u32, u32> m_last_faction_change_ms;
     xr_map<u32, bool> m_last_safezone_state;
+    xr_map<u32, bool> m_new_player_flags;
     u32 m_last_safezone_check_ms = 0;
+    u32 m_last_sync_ms = 0;
     u32 m_last_autosave_ms = 0;
 
     bool checkForTimeLimit() override { return false; }
@@ -49,6 +51,17 @@ protected:
     void BroadcastRpFaction(const xrClientData* sender, const RpPlayerProfile& senderProfile, pcstr text);
     void BroadcastRpGlobal(pcstr senderName, pcstr text, s16 colorIdx);
 
+    void SendRpSync(ClientID targetId, bool firstJoin = false);
+    void BroadcastRpSyncAll();
+    void HandleRpAction(NET_Packet& P, xrClientData* sender);
+    void DoSetFaction(xrClientData* sender, RpPlayerProfile& profile, pcstr factionId);
+    void DoBuyItem(xrClientData* sender, pcstr section);
+    void DoSellItem(xrClientData* sender, pcstr section);
+    void DoPayPlayer(xrClientData* sender, RpPlayerProfile& profile, pcstr targetName, s32 amount);
+    void DoRoll(xrClientData* sender, const RpPlayerProfile& profile, s32 maxVal);
+    void DoTry(xrClientData* sender, const RpPlayerProfile& profile, pcstr action);
+    void DoAdminTravel(xrClientData* sender, pcstr rawMap);
+    void DoAdminWeather(xrClientData* sender, pcstr weatherName);
     void HandlePlayerCommand(xrClientData* sender, RpPlayerProfile& profile, const RpParsedCommand& cmd);
 
 public:
@@ -67,6 +80,7 @@ public:
     void OnPlayerConnectFinished(ClientID id_who) override;
     void OnPlayerDisconnect(ClientID id_who, pstr Name, u16 GameID) override;
     void OnPlayerHitPlayer(u16 id_hitter, u16 id_hitted, NET_Packet& P) override;
+    void OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender) override;
     void OnGiveBonus(KILL_RES, game_PlayerState*, game_PlayerState*, KILL_TYPE, SPECIAL_KILL_TYPE, CSE_Abstract*) override {}
     void Money_SetStart(ClientID id_who) override;
     void SpawnWeaponsForActor(CSE_Abstract* pE, game_PlayerState* ps) override;

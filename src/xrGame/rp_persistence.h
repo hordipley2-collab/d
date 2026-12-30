@@ -119,6 +119,24 @@ enum class RpCommandKind : u8
     Unknown
 };
 
+enum class RpNetAction : u8
+{
+    SetFaction = 1,
+    BuyItem,
+    SellItem,
+    PayPlayer,
+    Roll,
+    TryAction,
+    RequestSync,
+    AdminTravel,
+    AdminWeather,
+    AdminGoto,
+    AdminBring,
+    AdminHeal,
+    AdminGive,
+    AdminSave,
+};
+
 struct RpParsedCommand
 {
     RpCommandKind kind = RpCommandKind::LocalChat;
@@ -158,4 +176,5 @@ xr_map<xr_string, RpFactionConfig> RpLoadFactionsConfig();
 xr_map<xr_string, RpTraderItem> RpLoadEconomyConfig();
 xr_map<xr_string, RpLocationConfig> RpLoadLocationsConfig();
 xr_map<xr_string, xr_string> RpLoadMessagesConfig();
+xr_map<xr_string, xr_string> RpLoadUiStringsConfig();
 bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius);

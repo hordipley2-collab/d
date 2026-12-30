@@ -468,24 +468,42 @@ xr_map<xr_string, RpLocationConfig> RpLoadLocationsConfig()
     return locations;
 }
 
-xr_map<xr_string, xr_string> RpLoadMessagesConfig()
+static xr_string StripOuterQuotes(pcstr raw)
 {
-    xr_map<xr_string, xr_string> messages;
+    xr_string s = raw ? raw : "";
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+        return s.substr(1, s.size() - 2);
+    return s;
+}
+
+static xr_map<xr_string, xr_string> LoadStringSection(pcstr relPath, pcstr sectionName)
+{
+    xr_map<xr_string, xr_string> out;
     string_path path;
-    if (!TryResolveConfigPath("rp\\rp_messages.ltx", path))
-        return messages;
+    if (!TryResolveConfigPath(relPath, path))
+        return out;
 
     CInifile ini(path, TRUE, TRUE, FALSE);
-    if (!ini.section_exist("rp_messages"))
-        return messages;
+    if (!ini.section_exist(sectionName))
+        return out;
 
-    const CInifile::Sect& sect = ini.r_section("rp_messages");
+    const CInifile::Sect& sect = ini.r_section(sectionName);
     for (const auto& kv : sect.Data)
     {
         if (kv.first.c_str() && kv.second.c_str())
-            messages[kv.first.c_str()] = kv.second.c_str();
+            out[kv.first.c_str()] = StripOuterQuotes(kv.second.c_str());
     }
-    return messages;
+    return out;
+}
+
+xr_map<xr_string, xr_string> RpLoadMessagesConfig()
+{
+    return LoadStringSection("rp\\rp_messages.ltx", "rp_messages");
+}
+
+xr_map<xr_string, xr_string> RpLoadUiStringsConfig()
+{
+    return LoadStringSection("rp\\rp_messages.ltx", "rp_ui");
 }
 
 bool RpGetDefaultSpawnForLevel(pcstr levelName, Fvector& outSpawnPos, Fvector& outSafePos, float& outSafeRadius)
